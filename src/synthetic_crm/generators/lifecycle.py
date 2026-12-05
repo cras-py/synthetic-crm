@@ -191,8 +191,8 @@ def _pick_landing_basket(
         chosen.append(p_pay)
         chosen_ids.add(p_pay["product_id"])
 
-    # 3. Additional recurring SaaS modules (attach rate rises subtly 2023 -> 2025 for ASP mix storyline!)
-    year_attach_bump = {2021: 0.0, 2022: 0.04, 2023: 0.08, 2024: 0.22, 2025: 0.38}.get(as_of.year, 0.32)
+    # 3. Additional recurring SaaS modules (attach rate rises subtly 2024 -> 2026 for ASP mix storyline!)
+    year_attach_bump = {2022: 0.0, 2023: 0.04, 2024: 0.08, 2025: 0.22, 2026: 0.38}.get(as_of.year, 0.32)
     base_extra = {"SMB": 0.32, "Mid-Market": 0.65, "Enterprise": 0.95}[segment] + year_attach_bump
     n_extra = int(np.clip(rng.poisson(base_extra), 0, 2))
 
@@ -244,7 +244,7 @@ def _pick_expansion_products(
 
     k = min(int(rng.choice([1, 2], p=[0.55, 0.45])), len(pool))
     weights = np.array([p["attach_weight"] for p in pool], dtype=float)
-    if as_of >= date(2025, 7, 15):
+    if as_of >= date(2026, 7, 15):
         for idx, p in enumerate(pool):
             if p["product_code"] in ("GST-UPS-AI", "BOH-WST-AI"):
                 weights[idx] *= 3.2
@@ -870,8 +870,8 @@ def simulate_crm_lifecycle(
         # Win probability calibrated to segment * lead_source * rep_perf * ramp * subtle macro trend
         perf = user_perf.get(owner_id, 1.0)
         ramp_mult = 0.72 if created_d < user_ramp_end.get(owner_id, date(2020, 1, 1)) else 1.0
-        # Slight SMB win rate softening in 2025 vs Enterprise steady -> rich metric decomposition storyline
-        macro_mult = 0.93 if (seg == "SMB" and created_d.year == 2025) else (1.05 if (seg == "Enterprise" and created_d.year == 2025) else 1.0)
+        # Slight SMB win rate softening in 2026 vs Enterprise steady -> rich metric decomposition storyline
+        macro_mult = 0.93 if (seg == "SMB" and created_d.year == 2026) else (1.05 if (seg == "Enterprise" and created_d.year == 2026) else 1.0)
         win_prob = float(
             np.clip(
                 sc.new_biz_win_rate
@@ -1312,11 +1312,11 @@ def simulate_crm_lifecycle(
 
         ren_created = max(start, c_end - timedelta(days=int(rng.integers(95, 130))))
         if ren_created > snap:
-            # Renewal opp not created yet as of snapshot_date (e.g., late Q2 2026 renewal)
-            # Still create earlier for Enterprise (180 days out) so 1H 2026 Enterprise pipeline is rich!
+            # Renewal opp not created yet as of snapshot_date (e.g., late Q2 2027 renewal)
+            # Still create earlier for Enterprise (180 days out) so 1H 2027 Enterprise pipeline is rich!
             if seg == "Enterprise":
                 ren_created = min(snap - timedelta(days=5), c_end - timedelta(days=180))
-            elif seg == "Mid-Market" and c_end <= date(2026, 4, 30):
+            elif seg == "Mid-Market" and c_end <= snap + timedelta(days=150):
                 ren_created = min(snap - timedelta(days=3), c_end - timedelta(days=150))
             else:
                 continue
@@ -1377,19 +1377,38 @@ def simulate_crm_lifecycle(
 
         prior_total_arr = round(sum(v["arr"] for v in by_prod.values()), 2)
 
-        # Contraction vs Uplift on renewal
-        is_contraction = (is_won or not is_closed) and (rng.random() < sc.contraction_on_renewal_rate)
-        contraction_factor = float(rng.uniform(0.75, 0.92)) if is_contraction else 1.0
-        effective_uplift = 0.0 if is_contraction else (uplift_pct if rng.random() < 0.72 else 0.0)
+        # Contraction (Downsell vs Product Churn) vs Uplift on renewal
+        # Product Churn: renewing customer stays active on Core POS/Payments, but drops 1 non-core pillar!
+        non_core_pillars = sorted(
+            {
+                products_by_id[pid]["product_pillar"]
+                for pid in by_prod
+                if products_by_id[pid]["product_pillar"] not in ("Core POS & Hardware", "Payments & FinTech")
+            }
+        )
+        dropped_pillar: str | None = None
+        if (is_won or not is_closed) and non_core_pillars and (rng.random() < 0.14):
+            dropped_pillar = non_core_pillars[int(rng.integers(0, len(non_core_pillars)))]
+
+        is_downsell = (is_won or not is_closed) and (dropped_pillar is None) and (rng.random() < sc.contraction_on_renewal_rate)
+        contraction_factor = float(rng.uniform(0.76, 0.92)) if is_downsell else 1.0
+        effective_uplift = 0.0 if is_downsell else (uplift_pct if rng.random() < 0.72 else 0.0)
 
         ren_olis: list[dict] = []
         new_contract_items: list[dict] = []
+        dropped_sub_ids: set[str] = set()
         total_contraction = 0.0
 
         for pid, pinfo in by_prod.items():
-            oli_id = id_gen.next_id("opportunity_line_item")
             prior_arr = pinfo["arr"]
-            if is_contraction:
+            # If this SKU belongs to a dropped pillar, record as Product Churn (excluded from renewed OLIs/subs)
+            if dropped_pillar is not None and products_by_id[pid]["product_pillar"] == dropped_pillar:
+                total_contraction += prior_arr
+                dropped_sub_ids.add(pinfo["sub_id"])
+                continue
+
+            oli_id = id_gen.next_id("opportunity_line_item")
+            if is_downsell:
                 new_arr_line = round(prior_arr * contraction_factor, 2)
                 ren_part = new_arr_line
                 exp_part = 0.0
@@ -1516,7 +1535,11 @@ def simulate_crm_lifecycle(
         if is_closed and is_won:
             contract["status"] = "Renewed"
             for s in active_subs:
-                s["status"] = "Renewed"
+                if dropped_pillar is not None and products_by_id[s["product_id"]]["product_pillar"] == dropped_pillar:
+                    s["status"] = "Churned"
+                    s["terminated_date"] = c_end
+                else:
+                    s["status"] = "Renewed"
             new_start = c_end + timedelta(days=1)
             new_bundle = _add_contract_and_subs(
                 acc_id=acc_id,

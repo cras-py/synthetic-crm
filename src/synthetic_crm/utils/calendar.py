@@ -60,7 +60,7 @@ def monthly_pipeline_gen_weight(d: date) -> float:
     - Slight summer lull in Jul-Aug (except Q3 2025 product launch spike in Aug-Sep 2025)
     - Strong Q4 push in Oct-Nov, slight holiday slowdown late Dec
     """
-    year_growth = {2023: 0.90, 2024: 1.00, 2025: 1.12, 2026: 1.16}.get(d.year, 1.0)
+    year_growth = {2024: 0.90, 2025: 1.00, 2026: 1.12, 2027: 1.16}.get(d.year, 1.0)
     month_season = {
         1: 0.82,   # Q1 refill starts slow after Q4 pull-in/cannibalization
         2: 0.96,
@@ -76,12 +76,12 @@ def monthly_pipeline_gen_weight(d: date) -> float:
         12: 0.88,
     }[d.month]
 
-    # Storyline: Q3 2025 major AI & Back-of-House product launch surge
+    # Storyline: Q3 2026 major AI & Back-of-House product launch surge
     event_boost = 1.0
-    if d.year == 2025 and d.month in (8, 9):
+    if d.year == 2026 and d.month in (8, 9):
         event_boost = 1.24
-    # Storyline: Q1 2025 mild pipeline dip after aggressive Q4 2024 pull-ins
-    if d.year == 2025 and d.month == 1:
+    # Storyline: Q1 2026 mild pipeline dip after aggressive Q4 2025 pull-ins
+    if d.year == 2026 and d.month == 1:
         event_boost = 0.84
 
     # Weekday vs weekend weighting (B2B CRM activity mostly Mon-Fri)

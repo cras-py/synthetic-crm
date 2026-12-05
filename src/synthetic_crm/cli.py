@@ -35,6 +35,11 @@ def main() -> None:
     p_br.add_argument("--from-date", required=True, help="Start observation date (YYYY-MM-DD)")
     p_br.add_argument("--to-date", required=True, help="End observation date (YYYY-MM-DD)")
 
+    p_ret = sub.add_parser("retention", help="Run an LTM ARR & Retention Bridge at Account x Pillar grain")
+    p_ret.add_argument("--config", type=str, default=None, help="Path to YAML config file")
+    p_ret.add_argument("--start-date", required=True, help="Prior period snapshot date (YYYY-MM-DD)")
+    p_ret.add_argument("--end-date", required=True, help="Ending snapshot date (YYYY-MM-DD)")
+
     args = parser.parse_args()
     console = Console()
     cfg = load_config(args.config)
@@ -71,6 +76,39 @@ def main() -> None:
         tbl.add_column("ARR", justify="right", style="bold")
         for _, r in df.iterrows():
             tbl.add_row(str(r["bucket"]), f"${r['arr']:,.2f}")
+        console.print(tbl)
+
+    elif args.command == "retention":
+        db_path = Path(cfg.output.duckdb_path)
+        con = duckdb.connect(str(db_path), read_only=True)
+        try:
+            df = con.execute(
+                f"SELECT * FROM ltm_arr_bridge_summary(DATE '{args.start_date}', DATE '{args.end_date}')"
+            ).fetchdf()
+        finally:
+            con.close()
+        tbl = Table(
+            title=f"LTM ARR & Retention Bridge ({args.start_date} -> {args.end_date}) | Account x Product Pillar Grain"
+        )
+        for col in [
+            "Pillar / Grain", "Prior ARR", "Logo Churn", "Product Churn", "Downsell",
+            "GRR %", "Cross-sell", "Upsell", "NRR %", "New Logos", "Ending ARR",
+        ]:
+            tbl.add_column(col, justify="left" if col == "Pillar / Grain" else "right")
+        for _, r in df.iterrows():
+            tbl.add_row(
+                str(r["grouping_label"]),
+                f"${r['prior_arr']:,.0f}",
+                f"${r['logo_churn']:,.0f}",
+                f"${r['product_churn']:,.0f}",
+                f"${r['downsell']:,.0f}",
+                f"{r['grr_pct']:.1f}%",
+                f"${r['cross_sell']:,.0f}",
+                f"${r['upsell']:,.0f}",
+                f"{r['nrr_pct']:.1f}%",
+                f"${r['new_logos']:,.0f}",
+                f"${r['ending_arr']:,.0f}",
+            )
         console.print(tbl)
 
 

@@ -27,8 +27,11 @@ uv run synthetic-crm validate
 
 # Run an ad-hoc Pipeline Inspection Bridge for any target close period & observation dates
 uv run synthetic-crm bridge \
-  --period-start 2025-10-01 --period-end 2025-12-31 \
-  --from-date 2025-10-01 --to-date 2025-12-05
+  --period-start 2026-10-01 --period-end 2026-12-31 \
+  --from-date 2026-10-01 --to-date 2026-12-05
+
+# Run an LTM ARR & Retention Bridge at Account x Product Pillar grain (any period)
+uv run synthetic-crm retention --start-date 2025-11-30 --end-date 2026-11-30
 
 # Run automated reconciliation & integrity test suite
 uv run pytest
@@ -47,7 +50,7 @@ All 12 objects are written to `data/parquet/<object>.parquet` and loaded into `d
 | `accounts` | `001` | ~8,000 restaurants & multi-unit groups with `parent_account_id` franchise hierarchy, `segment`, `cuisine_type`, `location_count`, `estimated_annual_gmv` |
 | `contacts` | `003` | ~22,000 contacts (Owners, GMs, VP Ops, CFOs, IT Directors) with buying roles |
 | `leads` | `00Q` | ~52,000 leads calibrated to channel funnel benchmarks (Lead → MQL → SQL → Converted → Won) |
-| `opportunities` | `006` | ~20,000 New Business, Expansion, and Renewal opps across FY23–FY25 + open pipeline through 1H 2026 |
+| `opportunities` | `006` | ~23,000 New Business, Expansion, and Renewal opps across FY24–FY26 + open pipeline through 1H 2027 |
 | `opportunity_line_items` | `00k` | ~45,000 line items splitting `new_arr`, `expansion_arr`, `renewal_arr`, `total_arr`, and `one_time_amount` |
 | `opportunity_line_item_history` | `a0H` | SCD Type 2 event log (`valid_from`, `valid_to`, `change_type`) tracking Stage, CloseDate, Push Count, and ARR changes |
 | `quotes` | `a0Q` | Salesforce CPQ quotes (`is_primary`, version history, status, discounts) including realistic missing-quote/primary defects |
@@ -68,11 +71,13 @@ SELECT * FROM vw_arr_monthly_waterfall;
 -- 2. SaaS ARR Cohort Layer Cake
 SELECT * FROM vw_arr_cohort_layer_cake;
 
--- 3. Trailing 12M & 24M GRR / NRR by Segment
+-- 3. Trailing 12M & 24M GRR / NRR by Segment + Parameterized Account x Pillar LTM Bridge
 SELECT * FROM vw_retention_trailing;
+SELECT * FROM ltm_arr_bridge_summary(DATE '2025-11-30', DATE '2026-11-30');
+SELECT * FROM ltm_arr_bridge_account_pillar(DATE '2025-11-30', DATE '2026-11-30') LIMIT 25;
 
 -- 4. Pipeline Inspection Bridge (penny-accurate for ANY period & observation window)
-SELECT * FROM pipeline_bridge(DATE '2025-10-01', DATE '2025-12-31', DATE '2025-10-01', DATE '2025-12-05');
+SELECT * FROM pipeline_bridge(DATE '2026-10-01', DATE '2026-12-31', DATE '2026-10-01', DATE '2026-12-05');
 
 -- 5. Monthly Bookings Metric Decomposition (Volume vs Win Rate vs ASP)
 SELECT * FROM vw_bookings_monthly_decomposition;

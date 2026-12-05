@@ -11,7 +11,7 @@ WITH calendar_months AS (
             LAST_DAY(CAST(d AS DATE)),
             (SELECT MAX(event_date) FROM opportunity_line_item_history)
         ) AS as_of_date
-    FROM generate_series(DATE '2023-01-01', DATE '2025-12-01', INTERVAL 1 MONTH) AS t(d)
+    FROM generate_series(DATE '2024-01-01', DATE '2026-12-01', INTERVAL 1 MONTH) AS t(d)
 ),
 account_month_arr AS (
     SELECT
@@ -36,7 +36,7 @@ all_account_months AS (
         ) AS as_of_date,
         account_id
     FROM account_month_arr
-    WHERE month_start < DATE '2025-12-01'
+    WHERE month_start < DATE '2026-12-01'
 ),
 joined AS (
     SELECT
@@ -141,15 +141,15 @@ arr_now AS (
 arr_12m AS (
     SELECT account_id, segment, ending_arr AS arr_12m_ago
     FROM vw_subscription_ledger_monthly
-    WHERE month_start = DATE '2024-12-01' AND ending_arr > 0
+    WHERE month_start = DATE '2025-12-01' AND ending_arr > 0
 ),
 arr_24m AS (
     SELECT account_id, segment, ending_arr AS arr_24m_ago
     FROM vw_subscription_ledger_monthly
-    WHERE month_start = DATE '2023-12-01' AND ending_arr > 0
+    WHERE month_start = DATE '2024-12-01' AND ending_arr > 0
 )
 SELECT
-    'Trailing 12M (Dec 2024 -> Dec 2025)' AS window_label,
+    'Trailing 12M (Dec 2025 -> Dec 2026)' AS window_label,
     a12.segment,
     COUNT(*) AS cohort_accounts,
     ROUND(SUM(a12.arr_12m_ago), 2) AS starting_arr,
@@ -162,7 +162,7 @@ LEFT JOIN arr_now an ON an.account_id = a12.account_id
 GROUP BY 1, 2
 UNION ALL
 SELECT
-    'Trailing 24M (Dec 2023 -> Dec 2025)' AS window_label,
+    'Trailing 24M (Dec 2024 -> Dec 2026)' AS window_label,
     a24.segment,
     COUNT(*) AS cohort_accounts,
     ROUND(SUM(a24.arr_24m_ago), 2) AS starting_arr,
@@ -173,6 +173,149 @@ SELECT
 FROM arr_24m a24
 LEFT JOIN arr_now an ON an.account_id = a24.account_id
 GROUP BY 1, 2;
+
+
+-- 4b. Parameterized LTM / Period ARR & Retention Bridge at Account x Product Pillar Grain
+--     Columns: prior_arr, logo_churn, product_churn, downsell, grr_pct,
+--              cross_sell, upsell, nrr_pct, new_logos, ending_arr
+CREATE OR REPLACE MACRO ltm_arr_bridge_account_pillar(p_start, p_end) AS TABLE
+WITH s_start AS (
+    SELECT
+        s.account_id,
+        p.product_pillar,
+        ROUND(SUM(s.arr), 2) AS arr_start
+    FROM subscriptions s
+    JOIN products p ON p.product_id = s.product_id
+    WHERE s.start_date <= p_start
+      AND COALESCE(s.terminated_date, s.end_date) >= p_start
+    GROUP BY 1, 2
+),
+s_end AS (
+    SELECT
+        s.account_id,
+        p.product_pillar,
+        ROUND(SUM(s.arr), 2) AS arr_end
+    FROM subscriptions s
+    JOIN products p ON p.product_id = s.product_id
+    WHERE s.start_date <= p_end
+      AND COALESCE(s.terminated_date, s.end_date) >= p_end
+    GROUP BY 1, 2
+),
+acc_totals AS (
+    SELECT
+        COALESCE(a.account_id, b.account_id) AS account_id,
+        COALESCE(a.acc_start, 0.0) AS acc_arr_start,
+        COALESCE(b.acc_end, 0.0) AS acc_arr_end
+    FROM (SELECT account_id, SUM(arr_start) AS acc_start FROM s_start GROUP BY 1) a
+    FULL OUTER JOIN (SELECT account_id, SUM(arr_end) AS acc_end FROM s_end GROUP BY 1) b
+      ON a.account_id = b.account_id
+),
+cells AS (
+    SELECT
+        COALESCE(st.account_id, en.account_id) AS account_id,
+        COALESCE(st.product_pillar, en.product_pillar) AS product_pillar,
+        COALESCE(st.arr_start, 0.0) AS arr_start,
+        COALESCE(en.arr_end, 0.0) AS arr_end,
+        acct.acc_arr_start,
+        acct.acc_arr_end
+    FROM s_start st
+    FULL OUTER JOIN s_end en
+      ON st.account_id = en.account_id
+     AND st.product_pillar = en.product_pillar
+    JOIN acc_totals acct
+      ON acct.account_id = COALESCE(st.account_id, en.account_id)
+)
+SELECT
+    c.account_id,
+    a.account_name,
+    a.segment,
+    a.cuisine_type,
+    c.product_pillar,
+    ROUND(c.arr_start, 2) AS prior_arr,
+    ROUND(CASE WHEN c.acc_arr_start > 0 AND c.acc_arr_end = 0 THEN -c.arr_start ELSE 0.0 END, 2) AS logo_churn,
+    ROUND(CASE WHEN c.acc_arr_start > 0 AND c.acc_arr_end > 0 AND c.arr_start > 0 AND c.arr_end = 0 THEN -c.arr_start ELSE 0.0 END, 2) AS product_churn,
+    ROUND(CASE WHEN c.acc_arr_start > 0 AND c.acc_arr_end > 0 AND c.arr_start > 0 AND c.arr_end > 0 AND c.arr_end < c.arr_start THEN c.arr_end - c.arr_start ELSE 0.0 END, 2) AS downsell,
+    CASE
+        WHEN c.arr_start > 0 THEN ROUND(100.0 * LEAST(c.arr_end, c.arr_start) / c.arr_start, 2)
+        ELSE NULL
+    END AS grr_pct,
+    ROUND(CASE WHEN c.acc_arr_start > 0 AND c.arr_start = 0 AND c.arr_end > 0 THEN c.arr_end ELSE 0.0 END, 2) AS cross_sell,
+    ROUND(CASE WHEN c.acc_arr_start > 0 AND c.arr_start > 0 AND c.arr_end > c.arr_start THEN c.arr_end - c.arr_start ELSE 0.0 END, 2) AS upsell,
+    CASE
+        WHEN c.arr_start > 0 THEN ROUND(100.0 * c.arr_end / c.arr_start, 2)
+        ELSE NULL
+    END AS nrr_pct,
+    ROUND(CASE WHEN c.acc_arr_start = 0 AND c.arr_end > 0 THEN c.arr_end ELSE 0.0 END, 2) AS new_logos,
+    ROUND(c.arr_end, 2) AS ending_arr
+FROM cells c
+JOIN accounts a ON a.account_id = c.account_id;
+
+
+-- 4c. Executive Summary: LTM ARR & Retention Bridge by Product Pillar + Total (Pillar Grain vs Account Grain)
+CREATE OR REPLACE MACRO ltm_arr_bridge_summary(p_start, p_end) AS TABLE
+WITH detail AS (
+    SELECT * FROM ltm_arr_bridge_account_pillar(p_start, p_end)
+),
+by_pillar AS (
+    SELECT
+        product_pillar AS grouping_label,
+        'Pillar' AS grain,
+        ROUND(SUM(prior_arr), 2) AS prior_arr,
+        ROUND(SUM(logo_churn), 2) AS logo_churn,
+        ROUND(SUM(product_churn), 2) AS product_churn,
+        ROUND(SUM(downsell), 2) AS downsell,
+        ROUND(100.0 * (SUM(prior_arr) + SUM(logo_churn) + SUM(product_churn) + SUM(downsell)) / NULLIF(SUM(prior_arr), 0), 2) AS grr_pct,
+        ROUND(SUM(cross_sell), 2) AS cross_sell,
+        ROUND(SUM(upsell), 2) AS upsell,
+        ROUND(100.0 * (SUM(prior_arr) + SUM(logo_churn) + SUM(product_churn) + SUM(downsell) + SUM(cross_sell) + SUM(upsell)) / NULLIF(SUM(prior_arr), 0), 2) AS nrr_pct,
+        ROUND(SUM(new_logos), 2) AS new_logos,
+        ROUND(SUM(ending_arr), 2) AS ending_arr
+    FROM detail
+    GROUP BY 1
+),
+total_pillar_grain AS (
+    SELECT
+        'TOTAL (Account x Pillar Grain)' AS grouping_label,
+        'Account x Pillar' AS grain,
+        ROUND(SUM(prior_arr), 2) AS prior_arr,
+        ROUND(SUM(logo_churn), 2) AS logo_churn,
+        ROUND(SUM(product_churn), 2) AS product_churn,
+        ROUND(SUM(downsell), 2) AS downsell,
+        ROUND(100.0 * (SUM(prior_arr) + SUM(logo_churn) + SUM(product_churn) + SUM(downsell)) / NULLIF(SUM(prior_arr), 0), 2) AS grr_pct,
+        ROUND(SUM(cross_sell), 2) AS cross_sell,
+        ROUND(SUM(upsell), 2) AS upsell,
+        ROUND(100.0 * (SUM(prior_arr) + SUM(logo_churn) + SUM(product_churn) + SUM(downsell) + SUM(cross_sell) + SUM(upsell)) / NULLIF(SUM(prior_arr), 0), 2) AS nrr_pct,
+        ROUND(SUM(new_logos), 2) AS new_logos,
+        ROUND(SUM(ending_arr), 2) AS ending_arr
+    FROM detail
+),
+acc_rollup AS (
+    SELECT
+        account_id,
+        SUM(prior_arr) AS prior_arr,
+        SUM(ending_arr) AS ending_arr
+    FROM detail
+    GROUP BY 1
+),
+total_account_grain AS (
+    SELECT
+        'TOTAL (Account Grain)' AS grouping_label,
+        'Account' AS grain,
+        ROUND(SUM(prior_arr), 2) AS prior_arr,
+        ROUND(SUM(CASE WHEN prior_arr > 0 AND ending_arr = 0 THEN -prior_arr ELSE 0.0 END), 2) AS logo_churn,
+        0.0 AS product_churn,
+        ROUND(SUM(CASE WHEN prior_arr > 0 AND ending_arr > 0 AND ending_arr < prior_arr THEN ending_arr - prior_arr ELSE 0.0 END), 2) AS downsell,
+        ROUND(100.0 * SUM(CASE WHEN prior_arr > 0 THEN LEAST(ending_arr, prior_arr) ELSE 0.0 END) / NULLIF(SUM(prior_arr), 0), 2) AS grr_pct,
+        0.0 AS cross_sell,
+        ROUND(SUM(CASE WHEN prior_arr > 0 AND ending_arr > prior_arr THEN ending_arr - prior_arr ELSE 0.0 END), 2) AS upsell,
+        ROUND(100.0 * SUM(CASE WHEN prior_arr > 0 THEN ending_arr ELSE 0.0 END) / NULLIF(SUM(prior_arr), 0), 2) AS nrr_pct,
+        ROUND(SUM(CASE WHEN prior_arr = 0 AND ending_arr > 0 THEN ending_arr ELSE 0.0 END), 2) AS new_logos,
+        ROUND(SUM(ending_arr), 2) AS ending_arr
+    FROM acc_rollup
+)
+SELECT * FROM by_pillar
+UNION ALL SELECT * FROM total_pillar_grain
+UNION ALL SELECT * FROM total_account_grain;
 
 
 -- 5. Pipeline Inspection Bridge Macro:

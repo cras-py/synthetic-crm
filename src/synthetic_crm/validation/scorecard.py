@@ -34,7 +34,7 @@ def build_scorecard(duckdb_path: Path) -> dict[str, Any]:
                 churn_arr
             FROM vw_arr_monthly_waterfall
             WHERE month_start IN (
-                DATE '2023-01-01', DATE '2023-12-01', DATE '2024-12-01', DATE '2025-12-01'
+                DATE '2024-01-01', DATE '2024-12-01', DATE '2025-12-01', DATE '2026-12-01'
             )
             ORDER BY month_start
             """
@@ -49,7 +49,7 @@ def build_scorecard(duckdb_path: Path) -> dict[str, Any]:
                 ROUND(SUM(ending_arr), 2) AS ending_arr,
                 ROUND(SUM(ending_arr) / NULLIF(COUNT(DISTINCT CASE WHEN ending_arr > 0 THEN account_id END), 0), 2) AS avg_arr
             FROM vw_subscription_ledger_monthly
-            WHERE month_start = DATE '2025-12-01' AND ending_arr > 0
+            WHERE month_start = DATE '2026-12-01' AND ending_arr > 0
             GROUP BY 1
             ORDER BY ending_arr DESC
             """
@@ -87,9 +87,9 @@ def build_scorecard(duckdb_path: Path) -> dict[str, Any]:
             SELECT
                 CASE
                     WHEN close_date < (SELECT d FROM snap) THEN '0_Past Due'
-                    WHEN close_date <= DATE '2025-12-31' THEN '1_Q4 2025 (In-Flight)'
-                    WHEN close_date <= DATE '2026-03-31' THEN '2_Q1 2026'
-                    ELSE '3_Q2 2026'
+                    WHEN close_date <= DATE '2026-12-31' THEN '1_Q4 2026 (In-Flight)'
+                    WHEN close_date <= DATE '2027-03-31' THEN '2_Q1 2027'
+                    ELSE '3_Q2 2027'
                 END AS close_bucket,
                 COUNT(*) AS open_opps,
                 ROUND(SUM(total_arr), 2) AS open_arr,
@@ -102,9 +102,9 @@ def build_scorecard(duckdb_path: Path) -> dict[str, Any]:
             """
         ).fetchdf()
 
-        # 7. Pipeline Bridge Check (Q4 2025 open pipeline from 2025-10-01 -> 2025-12-05)
+        # 7. Pipeline Bridge Check (Q4 2026 open pipeline from 2026-10-01 -> 2026-12-05)
         bridge = con.execute(
-            "SELECT * FROM pipeline_bridge(DATE '2025-10-01', DATE '2025-12-31', DATE '2025-10-01', DATE '2025-12-05')"
+            "SELECT * FROM pipeline_bridge(DATE '2026-10-01', DATE '2026-12-31', DATE '2026-10-01', DATE '2026-12-05')"
         ).fetchdf()
         b_map = dict(zip(bridge["bucket"], bridge["arr"]))
         bridge_calc = round(
@@ -184,7 +184,7 @@ def print_scorecard(scorecard: dict[str, Any], console: Console | None = None) -
     c.print(t_arr)
 
     # ARR by Segment
-    t_seg = Table(title="3. Ending ARR by Segment (Dec 2025)")
+    t_seg = Table(title="3. Ending ARR by Segment (Dec 2026)")
     t_seg.add_column("Segment")
     t_seg.add_column("Active Logos", justify="right")
     t_seg.add_column("Ending ARR", justify="right", style="green")
@@ -223,7 +223,7 @@ def print_scorecard(scorecard: dict[str, Any], console: Console | None = None) -
     c.print(t_wr)
 
     # Open Pipeline Horizon
-    t_op = Table(title="6. Open Pipeline Horizon (Through 1H 2026)")
+    t_op = Table(title="6. Open Pipeline Horizon (Through 1H 2027)")
     t_op.add_column("Close Bucket")
     t_op.add_column("Open Opps", justify="right")
     t_op.add_column("Total Open ARR", justify="right", style="cyan")
@@ -240,7 +240,7 @@ def print_scorecard(scorecard: dict[str, Any], console: Console | None = None) -
     c.print(t_op)
 
     # Pipeline Bridge Reconciliation
-    t_br = Table(title=f"7. Q4 2025 Pipeline Bridge (Oct 1 -> Dec 5) | Tie-Out Diff: ${scorecard['bridge_diff']:,.2f}")
+    t_br = Table(title=f"7. Q4 2026 Pipeline Bridge (Oct 1 -> Dec 5) | Tie-Out Diff: ${scorecard['bridge_diff']:,.2f}")
     t_br.add_column("Bridge Bucket")
     t_br.add_column("ARR", justify="right")
     for _, r in scorecard["bridge"].iterrows():

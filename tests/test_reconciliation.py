@@ -61,10 +61,10 @@ def test_ending_arr_around_500m_and_waterfall_ties_out(con: duckdb.DuckDBPyConne
 @pytest.mark.parametrize(
     "p_start,p_end,from_d,to_d",
     [
-        ("2025-10-01", "2025-12-31", "2025-10-01", "2025-12-05"),
-        ("2025-07-01", "2025-09-30", "2025-07-01", "2025-09-30"),
-        ("2026-01-01", "2026-06-30", "2025-09-01", "2025-12-05"),
-        ("2024-10-01", "2024-12-31", "2024-10-01", "2024-11-15"),
+        ("2026-10-01", "2026-12-31", "2026-10-01", "2026-12-05"),
+        ("2026-07-01", "2026-09-30", "2026-07-01", "2026-09-30"),
+        ("2027-01-01", "2027-06-30", "2026-09-01", "2026-12-05"),
+        ("2025-10-01", "2025-12-31", "2025-10-01", "2025-11-15"),
     ],
 )
 def test_pipeline_bridge_reconciles_to_penny(
@@ -102,8 +102,8 @@ def test_oli_history_matches_current_olis_and_unique_per_date(con: duckdb.DuckDB
         SELECT COUNT(*) FROM (
             SELECT opportunity_line_item_id, COUNT(*) AS cnt
             FROM opportunity_line_item_history
-            WHERE valid_from <= DATE '2025-10-15'
-              AND (valid_to IS NULL OR valid_to > DATE '2025-10-15')
+            WHERE valid_from <= DATE '2026-10-15'
+              AND (valid_to IS NULL OR valid_to > DATE '2026-10-15')
             GROUP BY 1
             HAVING COUNT(*) > 1
         )
@@ -112,18 +112,18 @@ def test_oli_history_matches_current_olis_and_unique_per_date(con: duckdb.DuckDB
     assert dups == 0
 
 
-def test_open_pipeline_extends_through_1h_2026(con: duckdb.DuckDBPyConnection) -> None:
-    q1_26, q2_26 = con.execute(
+def test_open_pipeline_extends_through_1h_2027(con: duckdb.DuckDBPyConnection) -> None:
+    q1_27, q2_27 = con.execute(
         """
         SELECT
-            SUM(CASE WHEN close_date BETWEEN DATE '2026-01-01' AND DATE '2026-03-31' THEN 1 ELSE 0 END),
-            SUM(CASE WHEN close_date BETWEEN DATE '2026-04-01' AND DATE '2026-06-30' THEN 1 ELSE 0 END)
+            SUM(CASE WHEN close_date BETWEEN DATE '2027-01-01' AND DATE '2027-03-31' THEN 1 ELSE 0 END),
+            SUM(CASE WHEN close_date BETWEEN DATE '2027-04-01' AND DATE '2027-06-30' THEN 1 ELSE 0 END)
         FROM opportunities
         WHERE is_closed = FALSE
         """
     ).fetchone()
-    assert q1_26 > 200
-    assert q2_26 > 50
+    assert q1_27 > 200
+    assert q2_27 > 50
 
 
 def test_saas_benchmarks_realistic(con: duckdb.DuckDBPyConnection) -> None:
@@ -197,3 +197,42 @@ def test_revops_views_queryable(con: duckdb.DuckDBPyConnection) -> None:
     for v in views:
         cnt = con.execute(f"SELECT COUNT(*) FROM {v}").fetchone()[0]
         assert cnt > 0, f"View {v} returned 0 rows"
+
+
+def test_ltm_account_pillar_retention_bridge_reconciles(con: duckdb.DuckDBPyConnection) -> None:
+    df = con.execute(
+        "SELECT * FROM ltm_arr_bridge_summary(DATE '2025-11-30', DATE '2026-11-30')"
+    ).fetchdf()
+    assert len(df) == 8  # 6 pillars + Pillar-Grain Total + Account-Grain Total
+
+    for _, r in df.iterrows():
+        calc_end = round(
+            float(r["prior_arr"])
+            + float(r["logo_churn"])
+            + float(r["product_churn"])
+            + float(r["downsell"])
+            + float(r["cross_sell"])
+            + float(r["upsell"])
+            + float(r["new_logos"]),
+            2,
+        )
+        assert abs(calc_end - float(r["ending_arr"])) < 0.10, (
+            f"ARR bridge mismatch for {r['grouping_label']}: {calc_end} != {r['ending_arr']}"
+        )
+
+    tot_pillar = df[df["grouping_label"] == "TOTAL (Account x Pillar Grain)"].iloc[0]
+    tot_acct = df[df["grouping_label"] == "TOTAL (Account Grain)"].iloc[0]
+
+    # All movement components must be populated at pillar grain
+    assert float(tot_pillar["logo_churn"]) < 0
+    assert float(tot_pillar["product_churn"]) < 0
+    assert float(tot_pillar["downsell"]) < 0
+    assert float(tot_pillar["cross_sell"]) > 0
+    assert float(tot_pillar["upsell"]) > 0
+    assert float(tot_pillar["new_logos"]) > 0
+
+    # Company-wide NRR must match between Account grain and Pillar grain;
+    # Pillar-grain GRR must be <= Account-grain GRR (since cross-pillar swaps aren't netted!)
+    assert abs(float(tot_pillar["nrr_pct"]) - float(tot_acct["nrr_pct"])) < 0.05
+    assert float(tot_pillar["grr_pct"]) <= float(tot_acct["grr_pct"])
+
