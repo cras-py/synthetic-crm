@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TableStack One-Pager — 5-Quarter Bookings Trend &amp; Peak Quarter Drivers</title>
+<style>
+  :root {
+    --ember: #E85D2A; --terracotta: #F29B74; --cast-iron: #14191F;
+    --linen: #FAF8F5; --porcelain: #FFFFFF; --parchment: #E6E0D6;
+    --pewter: #5F6B7A; --sage: #1F8A65; --sage-bg: #E8F5F0;
+    --cayenne: #C93B3B; --cayenne-bg: #FDECEC;
+    --saffron: #D98A1C; --saffron-bg: #FEF5E7; --steel: #3B526B; --steel-bg: #EEF2F6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0; background: var(--linen); color: var(--cast-iron);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    line-height: 1.38; -webkit-font-smoothing: antialiased;
+  }
+  .banner {
+    background: var(--cast-iron); color: var(--linen);
+    border-bottom: 4px solid var(--ember); padding: 14px 28px;
+  }
+  .banner-inner {
+    max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between;
+    align-items: center; gap: 16px;
+  }
+  .banner-right { text-align: right; max-width: 68%; }
+  .eyebrow {
+    font-size: 9.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--terracotta); margin-bottom: 2px;
+  }
+  h1 { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 3px; color: var(--linen); }
+  .question-line { font-size: 11px; color: #C7CFD9; margin: 0; }
+  .status-pill {
+    display: inline-block; margin-top: 5px; padding: 2px 9px; border-radius: 999px;
+    font-size: 9.5px; font-weight: 700; font-family: 'JetBrains Mono', monospace;
+    background: var(--sage-bg); color: var(--sage);
+  }
+  .container { max-width: 1200px; margin: 0 auto; padding: 14px 28px 20px; }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px;
+  }
+  .kpi-card {
+    background: var(--porcelain); border: 1px solid var(--parchment); border-top: 3px solid var(--ember);
+    border-radius: 9px; padding: 10px 13px;
+  }
+  .kpi-lbl { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--pewter); }
+  .kpi-val {
+    font-size: 20px; font-weight: 800; font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums; margin: 3px 0 4px;
+  }
+  .kpi-sub { font-size: 10px; color: var(--pewter); white-space: nowrap; }
+  .pill {
+    display: inline-block; padding: 1.5px 7px; border-radius: 999px; font-size: 9.5px;
+    font-weight: 700; font-family: 'JetBrains Mono', monospace; white-space: nowrap;
+  }
+  .pill-pos { background: var(--sage-bg); color: var(--sage); }
+  .pill-neg { background: var(--cayenne-bg); color: var(--cayenne); }
+  .pill-warn { background: var(--saffron-bg); color: var(--saffron); }
+  .pill-neutral { background: var(--steel-bg); color: var(--steel); }
+  .main-grid { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 12px; margin-bottom: 10px; }
+  .card {
+    background: var(--porcelain); border: 1px solid var(--parchment); border-radius: 10px;
+    padding: 12px 14px; overflow: hidden;
+  }
+  .sec-tag {
+    font-size: 9px; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase;
+    color: var(--ember); margin-bottom: 2px;
+  }
+  h2 { font-size: 13.5px; font-weight: 800; margin: 0 0 7px; letter-spacing: -0.01em; }
+  .how-to-read {
+    background: var(--steel-bg); border-left: 3px solid var(--steel); border-radius: 0 6px 6px 0;
+    padding: 5px 9px; margin-bottom: 7px; font-size: 9.8px; color: var(--cast-iron);
+  }
+  .chart-box svg { width: 100%; height: auto; display: block; }
+  .table-wrap { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 9.8px; }
+  th {
+    text-align: left; padding: 5px 5px; background: var(--linen); color: var(--pewter);
+    font-size: 8.4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    border-bottom: 2px solid var(--parchment); white-space: nowrap;
+  }
+  th.num, td.num {
+    text-align: right; font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  td { padding: 4.5px 5px; border-bottom: 1px solid var(--parchment); }
+  tr.total-row td { background: #F5F2EC; font-weight: 700; border-top: 1.5px solid var(--cast-iron); }
+  .bold { font-weight: 700; }
+  .pos { color: var(--sage); }
+  .neg { color: var(--cayenne); }
+  .findings-list { margin: 4px 0 8px; padding-left: 16px; font-size: 10.2px; }
+  .findings-list li { margin-bottom: 4px; }
+  .so-what {
+    background: var(--linen); border-left: 4px solid var(--ember); border-radius: 0 7px 7px 0;
+    padding: 8px 11px; font-size: 10.3px; margin-top: 6px;
+  }
+  .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .footer {
+    margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--parchment);
+    display: flex; justify-content: space-between; font-size: 9.5px; color: var(--pewter);
+    font-family: 'JetBrains Mono', monospace;
+  }
+  @page {
+    size: letter landscape;
+    margin: 0.28in 0.34in 0.36in 0.34in;
+    @bottom-left {
+      content: "TableStack Revenue Operations · Executive One-Pager · As of 2026-12-05";
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 7.5pt;
+      color: #5F6B7A;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 7.5pt;
+      color: #5F6B7A;
+    }
+  }
+  @page :first { margin-top: 0; }
+  @media print {
+    body { background: #fff; font-size: 9.2px; line-height: 1.32; }
+    .banner { padding: 8px 22px; }
+    h1 { font-size: 17.5px; }
+    .container { max-width: 100%; padding: 8px 0 0; }
+    .kpi-grid { gap: 8px; margin-bottom: 8px; }
+    .kpi-card { padding: 6px 9px; }
+    .kpi-val { font-size: 16.5px; margin: 2px 0 3px; }
+    .main-grid, .bottom-grid { gap: 8px; margin-bottom: 8px; }
+    .card { padding: 8px 11px; }
+    h2 { font-size: 12.5px; margin-bottom: 5px; }
+    .findings-list { font-size: 9.5px; margin: 2px 0 5px; }
+    .findings-list li { margin-bottom: 3px; }
+    .so-what { padding: 6px 9px; font-size: 9.5px; margin-top: 4px; }
+    .footer { display: none; }
+  }
+</style>
+</head>
+<body>
+  <header class="banner">
+    <div class="banner-inner">
+      <div><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" width="280" height="64" role="img" aria-label="TableStack Logo Dark">
+  <rect x="0" y="6" width="52" height="52" rx="12" fill="#E85D2A"/>
+  <path d="M12 41 L26 48 L40 41 L36.5 39.2 L26 44.5 L15.5 39.2 Z" fill="#FAF8F5" opacity="0.55"/>
+  <path d="M12 33.5 L26 40.5 L40 33.5 L36.5 31.7 L26 37 L15.5 31.7 Z" fill="#FAF8F5" opacity="0.80"/>
+  <polygon points="26,17 40,24 26,31 12,24" fill="#FAF8F5"/>
+  <text x="66" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="28" font-weight="800" letter-spacing="-0.6" fill="#FAF8F5">Table<tspan fill="#F29B74">Stack</tspan></text>
+  <text x="67" y="53" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.6" fill="#9AA5B4">REVENUE OPERATIONS</text>
+</svg>
+</div>
+      <div class="banner-right">
+        <div class="eyebrow">EXECUTIVE ONE-PAGER · QUARTERLY BOOKINGS BRIEF</div>
+        <h1>5-Quarter Bookings Trend &amp; Peak Quarter Drivers</h1>
+        <p class="question-line">Question: &ldquo;How have New + Expansion bookings trended over the last 5 calendar quarters, and what drove our peak quarter?&rdquo;</p>
+        <span class="status-pill">✓ DATA VERIFIED (DUCKDB)</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid"><div class="kpi-card"><div class="kpi-lbl">Peak Quarter (2026-Q3)</div><div class="kpi-val">$23.81M</div><div class="kpi-sub"><span class="pill pill-pos">+20.0% YoY</span> vs $19.84M Q3&#x27;25</div></div><div class="kpi-card"><div class="kpi-lbl">5-Quarter Total Bookings</div><div class="kpi-val">$102.10M</div><div class="kpi-sub"><span class="pill pill-neutral">1,973 Wins</span> Avg $20.42M/qtr</div></div><div class="kpi-card"><div class="kpi-lbl">Q3&#x27;26 Won Deal Volume</div><div class="kpi-val">430</div><div class="kpi-sub"><span class="pill pill-pos">+15.3% YoY</span> 36.9% win rate</div></div><div class="kpi-card"><div class="kpi-lbl">Q3&#x27;26 Blended ASP</div><div class="kpi-val">$55.4K</div><div class="kpi-sub"><span class="pill pill-pos">+15.2% QoQ</span> 55.5% ENT share</div></div></section>
+
+    <section class="main-grid">
+      <div class="card">
+        <div class="sec-tag">01 &middot; Visual Evidence</div>
+        <h2>New + Expansion Bookings ARR (Peak Quarter in Green)</h2>
+        <div class="how-to-read"><strong>How to Read:</strong> Bars show closed-won New Business + Expansion ARR per completed calendar quarter; the highest quarter (2026-Q3) is highlighted in Sage Basil green against grey baseline quarters.</div>
+        <div class="chart-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 190" width="560" height="190" role="img" aria-label="New + Expansion Bookings ARR (Peak Quarter in Green)"><rect width="560" height="190" rx="8" fill="#FFFFFF" stroke="#E6E0D6" stroke-width="1"/><line x1="74" y1="146.0" x2="526" y2="146.0" stroke="#14191F" stroke-width="1.2"/><text x="64" y="149.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#5F6B7A">$0</text><line x1="74" y1="117.0" x2="526" y2="117.0" stroke="#E6E0D6" stroke-width="1"/><text x="64" y="120.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#5F6B7A">$7.02M</text><line x1="74" y1="88.0" x2="526" y2="88.0" stroke="#E6E0D6" stroke-width="1"/><text x="64" y="91.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#5F6B7A">$14.05M</text><line x1="74" y1="59.0" x2="526" y2="59.0" stroke="#E6E0D6" stroke-width="1"/><text x="64" y="62.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#5F6B7A">$21.07M</text><line x1="74" y1="30.0" x2="526" y2="30.0" stroke="#E6E0D6" stroke-width="1"/><text x="64" y="33.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#5F6B7A">$28.10M</text><rect x="93.9" y="64.1" width="50.6" height="81.9" rx="5" fill="#BFC7D1"/><text x="119.2" y="55.1" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#14191F">$19.84M</text><text x="119.2" y="168.0" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#14191F">2025-Q3</text><rect x="184.3" y="74.0" width="50.6" height="72.0" rx="5" fill="#BFC7D1"/><text x="209.6" y="65.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#14191F">$17.45M</text><text x="209.6" y="168.0" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#14191F">2025-Q4</text><rect x="274.7" y="58.7" width="50.6" height="87.3" rx="5" fill="#BFC7D1"/><text x="300.0" y="49.7" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#14191F">$21.15M</text><text x="300.0" y="168.0" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#14191F">2026-Q1</text><rect x="365.1" y="64.1" width="50.6" height="81.9" rx="5" fill="#BFC7D1"/><text x="390.4" y="55.1" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#14191F">$19.85M</text><text x="390.4" y="168.0" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#14191F">2026-Q2</text><rect x="455.5" y="47.7" width="50.6" height="98.3" rx="5" fill="#1F8A65"/><text x="480.8" y="38.7" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="800" fill="#1F8A65">$23.81M</text><text x="480.8" y="168.0" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="800" fill="#1F8A65">2026-Q3</text></svg></div>
+      </div>
+      <div class="card">
+        <div class="sec-tag">02 &middot; Supporting Data</div>
+        <h2>Quarterly Volume, Win Rate, ASP &amp; Mix Breakdown</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th class="">Quarter</th><th class="num">Opps</th><th class="num">Won</th><th class="num">Win %</th><th class="num">ASP</th><th class="num">Bookings</th><th class="num">QoQ</th><th class="num">ENT %</th></tr></thead>
+            <tbody><tr class=""><td class="bold">2025-Q3</td><td class="num">1,028</td><td class="num">373</td><td class="num">36.3%</td><td class="num">$53.2K</td><td class="num">$19,839,303</td><td class="num">—</td><td class="num">57.2%</td></tr><tr class=""><td class="bold">2025-Q4</td><td class="num">1,023</td><td class="num">388</td><td class="num">37.9%</td><td class="num">$45.0K</td><td class="num">$17,450,941</td><td class="num neg">-12.0%</td><td class="num">42.3%</td></tr><tr class=""><td class="bold">2026-Q1</td><td class="num">963</td><td class="num">369</td><td class="num">38.3%</td><td class="num">$57.3K</td><td class="num">$21,153,181</td><td class="num pos">+21.2%</td><td class="num">55.9%</td></tr><tr class=""><td class="bold">2026-Q2</td><td class="num">1,144</td><td class="num">413</td><td class="num">36.1%</td><td class="num">$48.1K</td><td class="num">$19,846,452</td><td class="num neg">-6.2%</td><td class="num">46.8%</td></tr><tr class="total-row"><td class="bold">2026-Q3</td><td class="num">1,166</td><td class="num">430</td><td class="num">36.9%</td><td class="num">$55.4K</td><td class="num">$23,810,918</td><td class="num pos">+20.0%</td><td class="num">55.5%</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="sec-tag">03 &middot; Plain-English Readout &amp; So What?</div>
+        <h2>What Is Happening &amp; Why It Matters</h2>
+        <ul class="findings-list"><li>2026-Q3 hit a 5-quarter high of $23.81M (+20.0% QoQ and +20.0% YoY), combining peak deal volume (430 wins) with a rebound in Enterprise share (46.8% -&gt; 55.5%) and strong Q3 AI-launch expansion mix (44.9% of bookings).</li><li>Quarterly volatility is driven far more by Enterprise mix than win rate: win rates stayed tightly banded (36.1%-38.3%), whereas blended ASP swung $12.3K ($45.0K in Q4&#x27;25 vs $57.3K in Q1&#x27;26) directly with ENT share.</li><li>Post-NRA Q2/Q3 pipeline creation expanded closed-opp capacity from ~1,000/qtr in 2H&#x27;25 to 1,150+/qtr in Q2-Q3&#x27;26, creating a higher structural bookings floor.</li></ul>
+        <div class="so-what"><strong>So What?:</strong> TableStack&#x27;s quarterly bookings are structurally scaling (+20% YoY), but hitting $24M+ quarters consistently requires Enterprise to hold &gt;=55% of bookings mix. Whenever Enterprise slips into the 40s (Q4&#x27;25, Q2&#x27;26), blended ASP drops ~$8K-$12K and bookings stall below $20M even with rising SMB/MM deal counts.</div>
+      </div>
+      <div class="card">
+        <div class="sec-tag">04 &middot; Close-the-Loop Action Plan</div>
+        <h2>Recommended Next Steps</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Pri</th><th>Owner</th><th>Action &amp; Open Question</th></tr></thead>
+            <tbody><tr><td><span class="pill pill-neg">P1</span></td><td class="bold">RVP Enterprise</td><td>Protect &gt;=55% ENT mix in Q4&#x27;26 &amp; Q1&#x27;27 by enforcing weekly exec-sponsor deal reviews on all Stage 4-5 deals &gt;$250K.</td></tr><tr><td><span class="pill pill-neg">P1</span></td><td class="bold">VP RevOps</td><td>Close the loop on Q2&#x27;26 &amp; Q4&#x27;25 ENT slip patterns using pipeline_bridge to separate multi-unit rollout delays from competitive losses.</td></tr><tr><td><span class="pill pill-warn">P2</span></td><td class="bold">VP CS &amp; AMs</td><td>Bottle Q3&#x27;26&#x27;s 44.9% Expansion share (AI Upsell &amp; Food Waste launch) into standardized Q1&#x27;27 renewal-attach plays.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div>TableStack Revenue Operations &middot; Executive One-Pager</div>
+      <div>Source: synthetic_crm.duckdb &middot; As of 2026-12-05</div>
+    </footer>
+  </main>
+</body>
+</html>
