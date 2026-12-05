@@ -12,6 +12,7 @@ dependencies = [
     "pyarrow>=17.0.0",
     "pyyaml>=6.0.0",
     "rich>=13.9.0",
+    "weasyprint>=63.0",
 ]
 
 [project.optional-dependencies]

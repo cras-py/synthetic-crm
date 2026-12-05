@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="TableStack Mark">
+  <rect width="64" height="64" rx="14" fill="#14191F"/>
+  <!-- Three stacked modular layers representing restaurant tables + SaaS stack -->
+  <path d="M16 42 L32 50 L48 42 L44 40 L32 46 L20 40 Z" fill="#F29B74"/>
+  <path d="M16 33 L32 41 L48 33 L44 31 L32 37 L20 31 Z" fill="#E85D2A"/>
+  <polygon points="32,14 48,22 32,30 16,22" fill="#E85D2A"/>
+  <polygon points="32,17.5 42.5,22.5 32,27.5 21.5,22.5" fill="#FAF8F5" opacity="0.22"/>
+</svg>
