@@ -106,3 +106,30 @@ SELECT * FROM vw_crm_hygiene_audit WHERE flag_past_due_close_date OR flag_excess
 ## Configuration
 
 All simulation parameters (random seed, date anchors, segment win rates/cycles/churn, and CRM hygiene defect rates) live in `config/default.yaml`. Passing the same `seed` produces identical datasets every run.
+
+---
+
+## Loading into a Free Salesforce Developer Edition Org (`simple-salesforce` SOQL Demo)
+
+Free Salesforce Developer Edition orgs cap Data Storage at **5 MB (~2,560 records)** and **2 User licenses**. Use the built-in Salesforce pipeline to extract a referentially-intact **~2,000-row (~3.9 MB)** slice, load it in ~20 Composite API calls via `simple-salesforce`, and run a live SOQL demo:
+
+```bash
+# Install simple-salesforce extra
+uv sync --extra salesforce
+
+# Export Dev-Edition-sized CSVs + manifest.json (no Salesforce login required)
+uv run synthetic-crm sf-export
+
+# Authenticate via Salesforce CLI (MFA-friendly) and load directly into your Dev org
+sf org login web --alias my-dev
+uv run synthetic-crm sf-load --target-org my-dev --dry-run
+uv run synthetic-crm sf-load --target-org my-dev
+
+# Run the curated simple-salesforce SOQL showcase
+uv run synthetic-crm sf-demo --target-org my-dev
+
+# Roll back / delete all records created by the last load anytime
+uv run synthetic-crm sf-clean --target-org my-dev
+```
+
+See `salesforce/README.md` for optional SFDX custom field deployment (`ARR`, `Segment__c`, `Push_Count__c`, `Synthetic_Id__c`) and environment-variable auth options.

@@ -40,6 +40,87 @@ def main() -> None:
     p_ret.add_argument("--start-date", required=True, help="Prior period snapshot date (YYYY-MM-DD)")
     p_ret.add_argument("--end-date", required=True, help="Ending snapshot date (YYYY-MM-DD)")
 
+    # Salesforce Developer Edition integration commands
+    p_sfe = sub.add_parser(
+        "sf-export",
+        help="Slice DuckDB to fit Salesforce Developer Edition limits (5 MB) and export CSVs",
+    )
+    p_sfe.add_argument("--config", type=str, default=None, help="Path to YAML config file")
+    p_sfe.add_argument(
+        "--profile",
+        default="dev-edition",
+        choices=["dev-edition", "dev-edition-tight", "scratch-org"],
+        help="Target Salesforce org storage/license profile (default: dev-edition = 2,000 rows / ~3.9 MB)",
+    )
+    p_sfe.add_argument("--max-records", type=int, default=None, help="Override total record cap")
+    p_sfe.add_argument("--max-leads", type=int, default=None, help="Override Lead record cap")
+    p_sfe.add_argument("--no-contracts", action="store_true", help="Exclude Contract records")
+    p_sfe.add_argument(
+        "--keep-raw-stages",
+        action="store_true",
+        help="Keep synthetic stage/status labels instead of mapping to built-in Dev Edition picklists",
+    )
+    p_sfe.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
+    p_sfe.add_argument(
+        "--output-dir",
+        type=str,
+        default="data/salesforce_export",
+        help="Output directory for CSVs and manifest.json",
+    )
+
+    p_sfl = sub.add_parser(
+        "sf-load",
+        help="Load a Developer-Edition-safe slice into Salesforce via simple-salesforce",
+    )
+    p_sfl.add_argument("--config", type=str, default=None, help="Path to YAML config file")
+    p_sfl.add_argument("--target-org", type=str, default=None, help="Salesforce CLI org alias (recommended)")
+    p_sfl.add_argument(
+        "--profile",
+        default="dev-edition",
+        choices=["dev-edition", "dev-edition-tight", "scratch-org"],
+        help="Target Salesforce org storage/license profile",
+    )
+    p_sfl.add_argument("--max-records", type=int, default=None, help="Override total record cap")
+    p_sfl.add_argument("--max-leads", type=int, default=None, help="Override Lead record cap")
+    p_sfl.add_argument("--no-contracts", action="store_true", help="Exclude Contract records")
+    p_sfl.add_argument("--no-activate-contracts", action="store_true", help="Keep Contracts in Draft status")
+    p_sfl.add_argument("--keep-raw-stages", action="store_true", help="Keep raw synthetic StageName/Lead Status")
+    p_sfl.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
+    p_sfl.add_argument("--dry-run", action="store_true", help="Run pre-flight checks without writing records")
+    p_sfl.add_argument("--force", action="store_true", help="Skip live storage headroom guard")
+    p_sfl.add_argument(
+        "--receipt",
+        type=str,
+        default="data/salesforce_export/sf_load_receipt.json",
+        help="Path to save created record IDs for rollback (`sf-clean`)",
+    )
+
+    p_sfd = sub.add_parser(
+        "sf-demo",
+        help="Run a curated simple-salesforce SOQL showcase against your loaded Salesforce org",
+    )
+    p_sfd.add_argument("--config", type=str, default=None, help="Path to YAML config file")
+    p_sfd.add_argument("--target-org", type=str, default=None, help="Salesforce CLI org alias")
+    p_sfd.add_argument(
+        "--only",
+        nargs="+",
+        default=None,
+        help="Run specific demo query keys (e.g. top_open_opps pipeline_by_stage oli_traversal)",
+    )
+
+    p_sfc = sub.add_parser(
+        "sf-clean",
+        help="Delete records created by a previous `sf-load` receipt in reverse dependency order",
+    )
+    p_sfc.add_argument("--config", type=str, default=None, help="Path to YAML config file")
+    p_sfc.add_argument("--target-org", type=str, default=None, help="Salesforce CLI org alias")
+    p_sfc.add_argument(
+        "--receipt",
+        type=str,
+        default="data/salesforce_export/sf_load_receipt.json",
+        help="Path to load receipt JSON",
+    )
+
     args = parser.parse_args()
     console = Console()
     cfg = load_config(args.config)
@@ -110,6 +191,93 @@ def main() -> None:
                 f"${r['ending_arr']:,.0f}",
             )
         console.print(tbl)
+
+    elif args.command == "sf-export":
+        from synthetic_crm.salesforce.slicer import export_salesforce_csvs, slice_for_salesforce
+
+        db_path = Path(cfg.output.duckdb_path)
+        sf_slice = slice_for_salesforce(
+            duckdb_path=db_path,
+            profile_name=args.profile,
+            max_records=args.max_records,
+            max_leads=args.max_leads,
+            include_contracts=not args.no_contracts,
+            use_standard_picklists=not args.keep_raw_stages,
+            seed=args.seed,
+        )
+        manifest_path = export_salesforce_csvs(sf_slice, args.output_dir)
+
+        tbl = Table(
+            title=f"Salesforce Export Slice ({sf_slice.profile.name} | limit {sf_slice.profile.storage_limit_mb:.0f} MB)"
+        )
+        tbl.add_column("Salesforce Object", style="cyan")
+        tbl.add_column("Rows", justify="right", style="bold")
+        tbl.add_column("Est. Storage", justify="right")
+        for obj, cnt in sf_slice.summary["counts"].items():
+            kb = (cnt * sf_slice.profile.bytes_per_record) / 1024.0
+            tbl.add_row(obj, f"{cnt:,}", f"{kb:,.0f} KB")
+        tbl.add_section()
+        tbl.add_row(
+            "TOTAL",
+            f"{sf_slice.total_records:,}",
+            f"{sf_slice.estimated_storage_mb:.2f} MB ({sf_slice.storage_utilization_pct:.1f}% of {sf_slice.profile.storage_limit_mb:.0f} MB)",
+            style="bold green",
+        )
+        console.print(tbl)
+        console.print(
+            f"Segments: {sf_slice.summary['account_segments']} | "
+            f"Franchise child accounts: {sf_slice.summary['child_franchise_accounts']} | "
+            f"Open opps: {sf_slice.summary['open_opportunities']} | "
+            f"Won opps: {sf_slice.summary['closed_won_opportunities']}"
+        )
+        console.print(f"CSVs & manifest written to: [bold]{manifest_path.parent}[/bold]")
+
+    elif args.command == "sf-load":
+        from synthetic_crm.salesforce.auth import connect_salesforce
+        from synthetic_crm.salesforce.loader import SalesforceLoader, print_load_report
+        from synthetic_crm.salesforce.slicer import slice_for_salesforce
+
+        db_path = Path(cfg.output.duckdb_path)
+        sf_slice = slice_for_salesforce(
+            duckdb_path=db_path,
+            profile_name=args.profile,
+            max_records=args.max_records,
+            max_leads=args.max_leads,
+            include_contracts=not args.no_contracts,
+            use_standard_picklists=not args.keep_raw_stages,
+            seed=args.seed,
+        )
+        console.print(
+            f"[cyan]Prepared {sf_slice.profile.name} slice:[/cyan] "
+            f"{sf_slice.total_records:,} rows (~{sf_slice.estimated_storage_mb:.2f} MB / "
+            f"{sf_slice.profile.storage_limit_mb:.0f} MB)"
+        )
+        sf = connect_salesforce(target_org=args.target_org)
+        loader = SalesforceLoader(sf, console=console)
+        report = loader.load(
+            sf_slice=sf_slice,
+            dry_run=args.dry_run,
+            force=args.force,
+            activate_contracts=not args.no_activate_contracts,
+            receipt_path=None if args.dry_run else args.receipt,
+        )
+        print_load_report(report, console=console)
+
+    elif args.command == "sf-demo":
+        from synthetic_crm.salesforce.auth import connect_salesforce
+        from synthetic_crm.salesforce.soql_demo import run_soql_demo
+
+        sf = connect_salesforce(target_org=args.target_org)
+        console.print(f"[bold green]Connected to Salesforce:[/bold green] https://{sf.sf_instance}")
+        run_soql_demo(sf, query_keys=args.only, console=console)
+
+    elif args.command == "sf-clean":
+        from synthetic_crm.salesforce.auth import connect_salesforce
+        from synthetic_crm.salesforce.loader import clean_salesforce_load
+
+        sf = connect_salesforce(target_org=args.target_org)
+        console.print(f"[yellow]Cleaning records from receipt:[/yellow] {args.receipt}")
+        clean_salesforce_load(sf, receipt_path=args.receipt, console=console)
 
 
 if __name__ == "__main__":
