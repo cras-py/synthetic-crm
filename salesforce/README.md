@@ -53,14 +53,21 @@ uv run synthetic-crm sf-load --target-org my-dev --dry-run
 uv run synthetic-crm sf-load --target-org my-dev
 ```
 
-### 4. Demo SOQL in `simple-salesforce`
+### 4. Demo SOQL in `simple-salesforce` & Curate Executive PDF + Excel Deliverables
 ```bash
 # Run all 7 standard RevOps SOQL queries (plus 2 bonus ARR queries if custom fields are deployed)
 uv run synthetic-crm sf-demo --target-org my-dev
 
-# Or run the standalone example script directly
-uv run python examples/soql_demo.py --target-org my-dev
+# Chain live SOQL + Python RevOps analytics and curate TableStack PDF + 7-tab Excel (.xlsx)
+uv run synthetic-crm sf-report --target-org my-dev
+# (or run the standalone script: uv run python examples/run_revops_pack.py --target-org my-dev)
 ```
+
+### Interactive Educational Notebooks (`notebooks/`)
+Three pre-executed Jupyter notebooks walk progressively through combining SOQL and Python (`simple-salesforce` + `pandas`):
+1. `notebooks/01_soql_foundations_and_arr_analytics.ipynb` — Server-side `GROUP BY`, granular `query_all()`, ARR composition, zero-variance TCV tie-out, and multi-hop `OpportunityLineItem -> Product2` attach rates.
+2. `notebooks/02_pipeline_velocity_and_hygiene_risk.ipynb` — Chaining closed-deal win rates & ASP with open pipeline to compute Pipeline Velocity (`Opps × Win Rate × ASP / Cycle`), What-If Sensitivity Levers, and CRM Hygiene Risk scoring.
+3. `notebooks/03_whitespace_franchise_and_exec_pack.ipynb` — Parent-to-child nested subqueries (`Contacts`, `Contracts`), self-join franchise rollups (`ParentId`), `Account × Pillar` Cross-Sell Whitespace TAM, and publishing PDF + XLSX executive packs.
 
 ### 5. Clean Reset Anytime
 Every `sf-load` writes `data/salesforce_export/sf_load_receipt.json`. To delete only the records created by that load (without touching pre-seeded org records):

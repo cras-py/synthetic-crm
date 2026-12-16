@@ -20,7 +20,13 @@ dev = [
     "pytest>=8.3.0",
 ]
 salesforce = [
+    "openpyxl>=3.1.5",
     "simple-salesforce>=1.12.6",
+]
+notebooks = [
+    "ipykernel>=6.29.0",
+    "nbconvert>=7.16.0",
+    "nbformat>=5.10.0",
 ]
 
 [project.scripts]

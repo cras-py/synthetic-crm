@@ -27,6 +27,19 @@ def _import_simple_salesforce() -> Any:
     return Salesforce
 
 
+def _parse_sf_json(stdout: str, stderr: str, cmd_desc: str) -> dict[str, Any]:
+    """Parse JSON from Salesforce CLI stdout, tolerating leading warning/banner text."""
+    text = (stdout or "").strip()
+    if not text:
+        raise RuntimeError(
+            f"Salesforce CLI returned empty output for `{cmd_desc}`. stderr: {(stderr or '').strip()}"
+        )
+    idx = text.find("{")
+    if idx > 0:
+        text = text[idx:]
+    return json.loads(text)
+
+
 def _auth_from_sf_cli(target_org: str) -> tuple[str, str]:
     """Read instanceUrl and accessToken from an authenticated Salesforce CLI org."""
     cli_bin = shutil.which("sf") or shutil.which("sfdx")
@@ -37,8 +50,23 @@ def _auth_from_sf_cli(target_org: str) -> tuple[str, str]:
             "--instance-url/--access-token (or SF_USERNAME/SF_PASSWORD/SF_SECURITY_TOKEN)."
         )
 
+    sf_env = {
+        **os.environ,
+        "SF_NO_COLOR": "true",
+        "NO_COLOR": "1",
+        "SF_AUTOUPDATE_DISABLE": "true",
+        "SF_DISABLE_AUTOUPDATE": "true",
+    }
+
     cmd = [cli_bin, "org", "display", "--target-org", target_org, "--json"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=sf_env,
+        check=False,
+    )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout).strip()
         raise RuntimeError(
@@ -46,7 +74,7 @@ def _auth_from_sf_cli(target_org: str) -> tuple[str, str]:
             f"Have you run `sf org login web --alias {target_org}`?\nDetails: {err}"
         )
 
-    payload = json.loads(proc.stdout)
+    payload = _parse_sf_json(proc.stdout, proc.stderr, "sf org display")
     result = payload.get("result", {})
     instance_url = result.get("instanceUrl")
     access_token = result.get("accessToken")
@@ -55,9 +83,16 @@ def _auth_from_sf_cli(target_org: str) -> tuple[str, str]:
     # `sf org auth show-access-token --json` when redacted or absent.
     if not access_token or "REDACTED" in str(access_token):
         tok_cmd = [cli_bin, "org", "auth", "show-access-token", "--target-org", target_org, "--json"]
-        tok_proc = subprocess.run(tok_cmd, capture_output=True, text=True, check=False)
+        tok_proc = subprocess.run(
+            tok_cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env=sf_env,
+            check=False,
+        )
         if tok_proc.returncode == 0:
-            tok_payload = json.loads(tok_proc.stdout)
+            tok_payload = _parse_sf_json(tok_proc.stdout, tok_proc.stderr, "sf org auth show-access-token")
             access_token = tok_payload.get("result", {}).get("accessToken")
 
     if not instance_url or not access_token or "REDACTED" in str(access_token):

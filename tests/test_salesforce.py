@@ -377,3 +377,131 @@ def test_soql_demo_runner_and_flattener() -> None:
     )
     assert list(flat.columns) == ["Quantity", "Opportunity.Name", "Opportunity.Account.Name"]
     assert flat.iloc[0]["Opportunity.Account.Name"] == "Acme Grill"
+
+
+def test_revops_analytics_and_pdf_xlsx_reporting(tmp_path: Path) -> None:
+    """Verify chained SOQL analytics, SVG charts, WeasyPrint PDF, and openpyxl XLSX generation."""
+    from datetime import date
+    from openpyxl import load_workbook
+
+    from synthetic_crm.salesforce.analytics import (
+        RevOpsAnalysisBundle,
+        build_arr_by_segment_type,
+        build_bookings_by_quarter,
+        build_cross_sell_whitespace,
+        build_franchise_rollup,
+        build_open_pipeline_hygiene,
+        build_pipeline_velocity_and_levers,
+        build_product_pillar_mix,
+    )
+    from synthetic_crm.salesforce.reporting import export_revops_pdf, export_revops_xlsx
+    import pandas as pd
+
+    opps = pd.DataFrame(
+        [
+            {
+                "Id": "006A", "Name": "Acme - New Biz", "AccountId": "001P", "Account.Name": "Acme HQ",
+                "Type": "New Business", "StageName": "Closed Won", "Probability": 100,
+                "IsClosed": True, "IsWon": True, "CloseDate": "2026-09-15", "CreatedDate": "2026-12-16T00:00:00Z",
+                "Amount": 120000.0, "Segment__c": "Enterprise", "New_ARR__c": 120000.0,
+                "Expansion_ARR__c": 0.0, "Renewal_ARR__c": 0.0, "Total_ARR__c": 120000.0,
+                "Push_Count__c": 0, "Discount_Pct__c": 10.0, "NextStep": "Done", "Synthetic_Owner_Name__c": "Alex Rep",
+            },
+            {
+                "Id": "006B", "Name": "Acme - Open Expansion", "AccountId": "001C", "Account.Name": "Acme West",
+                "Type": "Expansion", "StageName": "Negotiation/Review", "Probability": 85,
+                "IsClosed": False, "IsWon": False, "CloseDate": "2026-10-01", "CreatedDate": "2026-12-16T00:00:00Z",
+                "Amount": 80000.0, "Segment__c": "Enterprise", "New_ARR__c": 0.0,
+                "Expansion_ARR__c": 80000.0, "Renewal_ARR__c": 0.0, "Total_ARR__c": 80000.0,
+                "Push_Count__c": 4, "Discount_Pct__c": 5.0, "NextStep": "", "Synthetic_Owner_Name__c": "Alex Rep",
+            },
+        ]
+    )
+    olis = pd.DataFrame(
+        [
+            {
+                "OpportunityId": "006A", "Opportunity.AccountId": "001P", "Opportunity.Account.Name": "Acme HQ",
+                "Opportunity.Segment__c": "Enterprise", "Product2.Product_Pillar__c": "Core POS & Hardware",
+                "TotalPrice": 120000.0, "Total_ARR__c": 120000.0, "One_Time_Amount__c": 0.0, "Discount_Pct__c": 10.0,
+            }
+        ]
+    )
+    accts = pd.DataFrame(
+        [
+            {
+                "Id": "001P", "Name": "Acme HQ", "ParentId": None, "Segment__c": "Enterprise",
+                "Cuisine_Type__c": "Fast Casual", "Location_Count__c": 30, "Account_Status__c": "Customer",
+                "Contacts": {"totalSize": 1, "records": [{"Name": "Pat CFO", "Title": "CFO", "Email": "pat@acme.test"}]},
+                "Contracts": {"totalSize": 1, "records": [{"Status": "Activated", "Synthetic_Status__c": "Activated", "Contract_ARR__c": 120000.0}]},
+            },
+            {
+                "Id": "001C", "Name": "Acme West", "ParentId": "001P", "Segment__c": "Enterprise",
+                "Cuisine_Type__c": "Fast Casual", "Location_Count__c": 10, "Account_Status__c": "Customer",
+                "Contacts": {"totalSize": 0, "records": []},
+                "Contracts": {"totalSize": 0, "records": []},
+            },
+        ]
+    )
+    prods = pd.DataFrame(
+        [
+            {"Product_Pillar__c": "Core POS & Hardware"},
+            {"Product_Pillar__c": "Payments & FinTech"},
+        ]
+    )
+
+    arr_st = build_arr_by_segment_type(opps)
+    qtr = build_bookings_by_quarter(opps)
+    pil = build_product_pillar_mix(olis)
+    vel, lev, stg = build_pipeline_velocity_and_levers(opps)
+    hyg_deals, hyg_sum = build_open_pipeline_hygiene(opps, as_of_date=date(2026, 12, 16))
+    fran = build_franchise_rollup(accts, opps)
+    ws_pil, ws_tgt = build_cross_sell_whitespace(accts, olis, prods)
+
+    assert len(fran) == 1
+    assert int(fran.iloc[0]["Total_Locations"]) == 40
+    assert hyg_deals.iloc[0]["Risk_Tier"] == "At Risk"
+    assert len(ws_tgt) >= 1 and "Payments & FinTech" in ws_tgt.iloc[0]["Missing_Pillars"]
+
+    bundle = RevOpsAnalysisBundle(
+        instance_url="https://mock-dev.develop.my.salesforce.com",
+        as_of_date=date(2026, 12, 16),
+        api_calls=4,
+        raw_opportunities=opps,
+        raw_won_olis=olis,
+        raw_accounts=accts,
+        raw_products=prods,
+        arr_by_segment_type=arr_st,
+        bookings_by_quarter=qtr,
+        product_pillar_mix=pil,
+        pipeline_velocity=vel,
+        velocity_levers=lev,
+        open_pipeline_by_stage=stg,
+        open_pipeline_hygiene=hyg_deals,
+        hygiene_summary=hyg_sum,
+        franchise_rollup=fran,
+        whitespace_by_pillar=ws_pil,
+        whitespace_targets=ws_tgt,
+        kpis={
+            "total_won_arr": 120000.0, "won_deals": 1, "blended_win_rate_pct": 100.0,
+            "open_pipeline_arr": 80000.0, "weighted_pipeline_arr": 68000.0, "open_deals": 1,
+            "quarterly_velocity_arr": 80000.0, "at_risk_pipeline_arr": 80000.0,
+            "at_risk_pipeline_pct": 100.0, "cross_sell_whitespace_tam": 30000.0,
+            "franchise_groups": 1, "customer_accounts": 2,
+        },
+        reconciliation={"arr_component_variance": 0.0, "opp_vs_oli_tcv_variance": 0.0, "all_passed": True},
+    )
+
+    pdf_out, html_out = export_revops_pdf(bundle, tmp_path / "brief.pdf")
+    xlsx_out = export_revops_xlsx(bundle, tmp_path / "workbook.xlsx")
+
+    assert pdf_out.exists() and pdf_out.stat().st_size > 10_000
+    assert html_out.exists() and "TableStack" in html_out.read_text(encoding="utf-8")
+    assert xlsx_out.exists() and xlsx_out.stat().st_size > 5_000
+
+    wb = load_workbook(xlsx_out, data_only=False)
+    assert len(wb.sheetnames) == 7
+    assert "Pipeline Velocity & Levers" in wb.sheetnames
+    # Verify live Excel velocity formula exists
+    ws_vel = wb["Pipeline Velocity & Levers"]
+    assert str(ws_vel["I5"].value).startswith("=IFERROR(")
+    assert str(ws_vel["J5"].value) == "=I5*90"

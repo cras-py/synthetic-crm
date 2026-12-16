@@ -121,6 +121,25 @@ def main() -> None:
         help="Path to load receipt JSON",
     )
 
+    p_sfr = sub.add_parser(
+        "sf-report",
+        help="Chain live SOQL + Python RevOps analytics and curate TableStack PDF + XLSX deliverables",
+    )
+    p_sfr.add_argument("--config", type=str, default=None, help="Path to YAML config file")
+    p_sfr.add_argument("--target-org", type=str, default=None, help="Salesforce CLI org alias")
+    p_sfr.add_argument(
+        "--output-dir",
+        type=str,
+        default="reports/salesforce",
+        help="Directory for PDF, HTML, and XLSX outputs",
+    )
+    p_sfr.add_argument(
+        "--prefix",
+        type=str,
+        default="tablestack_soql_revops",
+        help="Output filename prefix",
+    )
+
     args = parser.parse_args()
     console = Console()
     cfg = load_config(args.config)
@@ -278,6 +297,41 @@ def main() -> None:
         sf = connect_salesforce(target_org=args.target_org)
         console.print(f"[yellow]Cleaning records from receipt:[/yellow] {args.receipt}")
         clean_salesforce_load(sf, receipt_path=args.receipt, console=console)
+
+    elif args.command == "sf-report":
+        from synthetic_crm.salesforce.analytics import run_revops_analysis
+        from synthetic_crm.salesforce.auth import connect_salesforce
+        from synthetic_crm.salesforce.reporting import (
+            export_revops_pdf,
+            export_revops_xlsx,
+            fmt_currency_short,
+        )
+
+        sf = connect_salesforce(target_org=args.target_org)
+        console.print(f"[bold green]Connected to Salesforce:[/bold green] https://{sf.sf_instance}")
+        bundle = run_revops_analysis(sf)
+
+        out_dir = Path(args.output_dir)
+        pdf_path, html_path = export_revops_pdf(
+            bundle,
+            pdf_path=out_dir / f"{args.prefix}_brief.pdf",
+            html_path=out_dir / f"{args.prefix}_brief.html",
+        )
+        xlsx_path = export_revops_xlsx(
+            bundle,
+            xlsx_path=out_dir / f"{args.prefix}_workbook.xlsx",
+        )
+        k = bundle.kpis
+        console.print(
+            f"[bold green]Curated RevOps Pack[/bold green] — "
+            f"Won ARR: {fmt_currency_short(k['total_won_arr'])} | "
+            f"Open Pipe: {fmt_currency_short(k['open_pipeline_arr'])} | "
+            f"Qtr Velocity: {fmt_currency_short(k['quarterly_velocity_arr'])} | "
+            f"Whitespace TAM: {fmt_currency_short(k['cross_sell_whitespace_tam'])}"
+        )
+        console.print(f"  PDF:  [bold]{pdf_path}[/bold]")
+        console.print(f"  HTML: [bold]{html_path}[/bold]")
+        console.print(f"  XLSX: [bold]{xlsx_path}[/bold]")
 
 
 if __name__ == "__main__":

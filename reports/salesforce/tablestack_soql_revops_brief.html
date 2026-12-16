@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TableStack — Live Salesforce SOQL + Python RevOps Executive Pack</title>
+<style>
+  :root {
+    --ember: #E85D2A; --terracotta: #F29B74; --cast-iron: #14191F;
+    --linen: #FAF8F5; --porcelain: #FFFFFF; --parchment: #E6E0D6;
+    --pewter: #5F6B7A; --sage: #1F8A65; --sage-bg: #E8F5F0;
+    --cayenne: #C93B3B; --cayenne-bg: #FDECEC;
+    --saffron: #D98A1C; --saffron-bg: #FEF5E7; --steel: #3B526B; --steel-bg: #EEF2F6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0; background: var(--linen); color: var(--cast-iron);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    line-height: 1.35; font-size: 10px;
+  }
+  .banner {
+    background: var(--cast-iron); color: var(--linen);
+    border-bottom: 4px solid var(--ember); padding: 12px 24px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .banner-right { text-align: right; }
+  .eyebrow {
+    font-size: 8.5px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--terracotta);
+  }
+  h1 { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; margin: 2px 0; color: var(--linen); }
+  .subline { font-size: 9.5px; color: #C7CFD9; margin: 0; }
+  .page { padding: 12px 22px 16px; }
+  .page-break { page-break-before: always; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 10px; }
+  .kpi-card {
+    background: var(--porcelain); border: 1px solid var(--parchment);
+    border-top: 3px solid var(--ember); border-radius: 8px; padding: 9px 11px;
+  }
+  .kpi-lbl { font-size: 8.2px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--pewter); }
+  .kpi-val {
+    font-size: 17px; font-weight: 800; font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums; margin: 2px 0;
+  }
+  .kpi-sub { font-size: 8.8px; color: var(--pewter); }
+  .grid-2 { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 11px; margin-bottom: 10px; }
+  .card {
+    background: var(--porcelain); border: 1px solid var(--parchment);
+    border-radius: 9px; padding: 10px 12px;
+  }
+  .sec-tag {
+    font-size: 8px; font-weight: 700; letter-spacing: 0.11em;
+    text-transform: uppercase; color: var(--ember); margin-bottom: 2px;
+  }
+  h2 { font-size: 12.5px; font-weight: 800; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .callout {
+    background: var(--linen); border-left: 4px solid var(--ember);
+    border-radius: 0 6px 6px 0; padding: 7px 10px; margin-top: 6px; font-size: 9.4px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 8.7px; }
+  th {
+    text-align: left; padding: 4px 5px; background: var(--linen); color: var(--pewter);
+    font-size: 7.6px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    border-bottom: 2px solid var(--parchment); white-space: nowrap;
+  }
+  th.num, td.num {
+    text-align: right; font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  td { padding: 4px 5px; border-bottom: 1px solid var(--parchment); }
+  .pos { color: var(--sage); font-weight: 700; }
+  .neg { color: var(--cayenne); font-weight: 700; }
+  .pill {
+    display: inline-block; padding: 1.5px 7px; border-radius: 999px;
+    font-size: 8px; font-weight: 700; font-family: 'JetBrains Mono', monospace;
+  }
+  .pill-pos { background: var(--sage-bg); color: var(--sage); }
+  .pill-neg { background: var(--cayenne-bg); color: var(--cayenne); }
+  .pill-warn { background: var(--saffron-bg); color: var(--saffron); }
+  .chart-box svg { width: 100%; height: auto; display: block; }
+  @page {
+    size: letter landscape;
+    margin: 0.22in 0.26in 0.34in 0.26in;
+    @bottom-left {
+      content: "TableStack Revenue Operations · Live Salesforce SOQL + Python Intelligence · As of 2026-12-16";
+      font-family: 'JetBrains Mono', monospace; font-size: 7.2pt; color: #5F6B7A;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: 'JetBrains Mono', monospace; font-size: 7.2pt; color: #5F6B7A;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="banner">
+  <div><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" width="184" height="42" role="img" aria-label="TableStack Logo Dark">
+  <rect x="0" y="6" width="52" height="52" rx="12" fill="#E85D2A"/>
+  <path d="M12 41 L26 48 L40 41 L36.5 39.2 L26 44.5 L15.5 39.2 Z" fill="#FAF8F5" opacity="0.55"/>
+  <path d="M12 33.5 L26 40.5 L40 33.5 L36.5 31.7 L26 37 L15.5 31.7 Z" fill="#FAF8F5" opacity="0.80"/>
+  <polygon points="26,17 40,24 26,31 12,24" fill="#FAF8F5"/>
+  <text x="66" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="28" font-weight="800" letter-spacing="-0.6" fill="#FAF8F5">Table<tspan fill="#F29B74">Stack</tspan></text>
+  <text x="67" y="53" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.6" fill="#9AA5B4">REVENUE OPERATIONS</text>
+</svg>
+</div>
+  <div class="banner-right">
+    <div class="eyebrow">TableStack Revenue Operations · Live Salesforce SOQL + Python Pack</div>
+    <h1>Bookings, Pipeline Velocity &amp; Cross-Sell Whitespace Executive Brief</h1>
+    <p class="subline">Source: https://orgfarm-745957a979-dev-ed.develop.my.salesforce.com (4 chained SOQL calls via simple-salesforce) &nbsp;·&nbsp; <span class="pill pill-pos">✓ Tie-Out PASS (ARR Δ $0.00 · TCV Δ $0.00)</span></p>
+  </div>
+</div>
+
+<!-- PAGE 1: KPIs + Quarterly Bookings + Segment x Type ARR -->
+<div class="page">
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-lbl">Closed-Won ARR</div>
+      <div class="kpi-val">$18.47M</div>
+      <div class="kpi-sub">126 won deals · 51.6% win rate</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-lbl">Open Pipeline ARR</div>
+      <div class="kpi-val">$13.89M</div>
+      <div class="kpi-sub">69 open deals · $6.30M weighted</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-lbl">Qtr Pipeline Velocity</div>
+      <div class="kpi-val">$4.80M</div>
+      <div class="kpi-sub">Opps × Win % × ASP / Cycle × 90d</div>
+    </div>
+    <div class="kpi-card" style="border-top-color:#C93B3B;">
+      <div class="kpi-lbl">At-Risk Open ARR</div>
+      <div class="kpi-val" style="color:#C93B3B;">$1.57M</div>
+      <div class="kpi-sub">11.3% of open pipe flagged At Risk</div>
+    </div>
+    <div class="kpi-card" style="border-top-color:#1F8A65;">
+      <div class="kpi-lbl">Cross-Sell Whitespace</div>
+      <div class="kpi-val" style="color:#1F8A65;">$5.41M</div>
+      <div class="kpi-sub">55 target accounts · 7 franchises</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="sec-tag">01 · Bookings Trajectory (SOQL CloseDate + Pandas Resample)</div>
+      <h2>Quarterly Closed-Won ARR (Peak Quarter Highlighted)</h2>
+      <div class="chart-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 215" style="font-family: Inter, -apple-system, sans-serif;"><line x1="54" y1="179.0" x2="566" y2="179.0" stroke="#E6E0D6" stroke-width="1"/><text x="48" y="182.0" text-anchor="end" font-size="8.5" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$0</text><line x1="54" y1="141.2" x2="566" y2="141.2" stroke="#E6E0D6" stroke-width="1"/><text x="48" y="144.2" text-anchor="end" font-size="8.5" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$793.1K</text><line x1="54" y1="103.5" x2="566" y2="103.5" stroke="#E6E0D6" stroke-width="1"/><text x="48" y="106.5" text-anchor="end" font-size="8.5" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$1.59M</text><line x1="54" y1="65.8" x2="566" y2="65.8" stroke="#E6E0D6" stroke-width="1"/><text x="48" y="68.8" text-anchor="end" font-size="8.5" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$2.38M</text><line x1="54" y1="28.0" x2="566" y2="28.0" stroke="#E6E0D6" stroke-width="1"/><text x="48" y="31.0" text-anchor="end" font-size="8.5" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$3.17M</text><rect x="62.1" y="154.6" width="26.5" height="24.4" rx="3" fill="#3B526B"/><text x="75.3" y="149.6" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$513.5K</text><text x="75.3" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2024Q1</text><rect x="104.8" y="109.8" width="26.5" height="69.2" rx="3" fill="#3B526B"/><text x="118.0" y="104.8" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$1.45M</text><text x="118.0" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2024Q2</text><rect x="147.4" y="157.7" width="26.5" height="21.3" rx="3" fill="#3B526B"/><text x="160.7" y="152.7" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$447.5K</text><text x="160.7" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2024Q3</text><rect x="190.1" y="58.2" width="26.5" height="120.8" rx="3" fill="#3B526B"/><text x="203.3" y="53.2" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$2.54M</text><text x="203.3" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2024Q4</text><rect x="232.8" y="28.0" width="26.5" height="151.0" rx="3" fill="#E85D2A"/><text x="246.0" y="23.0" text-anchor="middle" font-size="8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$3.17M</text><text x="246.0" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2025Q1</text><rect x="275.4" y="101.9" width="26.5" height="77.1" rx="3" fill="#3B526B"/><text x="288.7" y="96.9" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$1.62M</text><text x="288.7" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2025Q2</text><rect x="318.1" y="143.2" width="26.5" height="35.8" rx="3" fill="#3B526B"/><text x="331.3" y="138.2" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$752.4K</text><text x="331.3" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2025Q3</text><rect x="360.8" y="40.8" width="26.5" height="138.2" rx="3" fill="#3B526B"/><text x="374.0" y="35.8" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$2.90M</text><text x="374.0" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2025Q4</text><rect x="403.4" y="161.7" width="26.5" height="17.3" rx="3" fill="#3B526B"/><text x="416.7" y="156.7" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$364.1K</text><text x="416.7" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2026Q1</text><rect x="446.1" y="81.6" width="26.5" height="97.4" rx="3" fill="#3B526B"/><text x="459.3" y="76.6" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$2.05M</text><text x="459.3" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2026Q2</text><rect x="488.8" y="145.6" width="26.5" height="33.4" rx="3" fill="#3B526B"/><text x="502.0" y="140.6" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$702.7K</text><text x="502.0" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2026Q3</text><rect x="531.4" y="85.7" width="26.5" height="93.3" rx="3" fill="#3B526B"/><text x="544.7" y="80.7" text-anchor="middle" font-size="8" font-weight="700" fill="#5F6B7A" font-family="JetBrains Mono, monospace">$1.96M</text><text x="544.7" y="201" text-anchor="middle" font-size="8.2" fill="#5F6B7A">2026Q4</text></svg></div>
+      <div class="callout">
+        <strong>Executive Readout:</strong> Top revenue pillar is <strong>Payments &amp; FinTech ($11.78M, 89.1% attach)</strong>.
+        Chaining Salesforce <code>Opportunity</code> + <code>OpportunityLineItem</code> in Python unlocks exact New/Expansion/Renewal ARR attribution and zero-variance TCV tie-out (<code>$0.00</code>).
+      </div>
+    </div>
+    <div class="card">
+      <div class="sec-tag">02 · ARR Composition &amp; Win Rate Matrix</div>
+      <h2>Closed-Won ARR by Segment × Opportunity Type</h2>
+      <table><thead><tr><th class="">Segment</th><th class="">Type</th><th class="num">Won</th><th class="num">Win %</th><th class="num">New ARR</th><th class="num">Exp ARR</th><th class="num">Ren ARR</th><th class="num">Total ARR</th><th class="num">ASP ARR</th></tr></thead><tbody><tr><td class="">Enterprise</td><td class="">New Business</td><td class="num">7</td><td class="num">22.6%</td><td class="num">$4,450,134</td><td class="num">$0</td><td class="num">$0</td><td class="num">$4,450,134</td><td class="num">$635,733</td></tr><tr><td class="">Enterprise</td><td class="">Expansion</td><td class="num">15</td><td class="num">60.0%</td><td class="num">$0</td><td class="num">$1,800,212</td><td class="num">$0</td><td class="num">$1,800,212</td><td class="num">$120,014</td></tr><tr><td class="">Enterprise</td><td class="">Renewal</td><td class="num">9</td><td class="num">90.0%</td><td class="num">$0</td><td class="num">$259,637</td><td class="num">$5,191,556</td><td class="num">$5,451,194</td><td class="num">$605,688</td></tr><tr><td class="">Mid-Market</td><td class="">New Business</td><td class="num">10</td><td class="num">26.3%</td><td class="num">$1,189,728</td><td class="num">$0</td><td class="num">$0</td><td class="num">$1,189,728</td><td class="num">$118,973</td></tr><tr><td class="">Mid-Market</td><td class="">Expansion</td><td class="num">19</td><td class="num">45.2%</td><td class="num">$0</td><td class="num">$666,625</td><td class="num">$0</td><td class="num">$666,625</td><td class="num">$35,086</td></tr><tr><td class="">Mid-Market</td><td class="">Renewal</td><td class="num">42</td><td class="num">87.5%</td><td class="num">$0</td><td class="num">$194,170</td><td class="num">$4,419,140</td><td class="num">$4,613,310</td><td class="num">$109,841</td></tr><tr><td class="">SMB</td><td class="">New Business</td><td class="num">2</td><td class="num">8.0%</td><td class="num">$22,937</td><td class="num">$0</td><td class="num">$0</td><td class="num">$22,937</td><td class="num">$11,469</td></tr><tr><td class="">SMB</td><td class="">Expansion</td><td class="num">3</td><td class="num">50.0%</td><td class="num">$0</td><td class="num">$5,944</td><td class="num">$0</td><td class="num">$5,944</td><td class="num">$1,981</td></tr><tr><td class="">SMB</td><td class="">Renewal</td><td class="num">19</td><td class="num">100.0%</td><td class="num">$0</td><td class="num">$12,017</td><td class="num">$261,720</td><td class="num">$273,736</td><td class="num">$14,407</td></tr></tbody></table>
+    </div>
+  </div>
+</div>
+
+<!-- PAGE 2: Pipeline Velocity + What-If Levers + CRM Hygiene Watchlist -->
+<div class="page page-break">
+  <div class="grid-2">
+    <div class="card">
+      <div class="sec-tag">03 · Pipeline Velocity Engine (Chained Closed + Open SOQL)</div>
+      <h2>Quarterly ARR Velocity Run-Rate by Segment</h2>
+      <div class="chart-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 122" style="font-family: Inter, -apple-system, sans-serif;"><text x="92" y="30.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Enterprise</text><rect x="100" y="18.0" width="255" height="18" rx="4" fill="#FAF8F5"/><rect x="100" y="18.0" width="255.0" height="18" rx="4" fill="#E85D2A"/><text x="361.0" y="30.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$2.72M · 135d cycle</text><text x="92" y="64.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Mid-Market</text><rect x="100" y="52.0" width="255" height="18" rx="4" fill="#FAF8F5"/><rect x="100" y="52.0" width="157.5" height="18" rx="4" fill="#3B526B"/><text x="263.5" y="64.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$1.68M · 65d cycle</text><text x="92" y="98.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">SMB</text><rect x="100" y="86.0" width="255" height="18" rx="4" fill="#FAF8F5"/><rect x="100" y="86.0" width="37.5" height="18" rx="4" fill="#1F8A65"/><text x="143.5" y="98.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$399.5K · 30d cycle</text></svg></div>
+      <table><thead><tr><th class="">Segment</th><th class="num">Open Opps</th><th class="num">Open ARR</th><th class="num">Weighted ARR</th><th class="num">Win %</th><th class="num">ASP ARR</th><th class="num">Cycle (d)</th><th class="num">ARR / Day</th><th class="num">ARR / Quarter</th></tr></thead><tbody><tr><td class="">Enterprise</td><td class="num">23</td><td class="num">$11,063,921</td><td class="num">$4,972,948</td><td class="num">47.0%</td><td class="num">$377,469</td><td class="num">135</td><td class="num">$30,206</td><td class="num">$2,718,540</td></tr><tr><td class="">Mid-Market</td><td class="num">24</td><td class="num">$2,458,848</td><td class="num">$1,134,181</td><td class="num">55.5%</td><td class="num">$91,122</td><td class="num">65</td><td class="num">$18,662</td><td class="num">$1,679,624</td></tr><tr><td class="">SMB</td><td class="num">22</td><td class="num">$364,797</td><td class="num">$191,892</td><td class="num">48.0%</td><td class="num">$12,609</td><td class="num">30</td><td class="num">$4,438</td><td class="num">$399,456</td></tr></tbody></table>
+    </div>
+    <div class="card">
+      <div class="sec-tag">04 · Python What-If Sensitivity Modeling</div>
+      <h2>Operational Lever Impact on Quarterly Velocity</h2>
+      <table><thead><tr><th class="">Segment</th><th class="num">Baseline Qtr Velocity</th><th class="num">+3 pts Win Rate</th><th class="num">-10% Cycle Days</th><th class="num">+10% ASP ARR</th></tr></thead><tbody><tr><td class="">Enterprise</td><td class="num">$2,718,540</td><td class="num pos">+$173,636</td><td class="num pos">+$302,060</td><td class="num pos">+$271,854</td></tr><tr><td class="">Mid-Market</td><td class="num">$1,679,624</td><td class="num pos">+$90,842</td><td class="num pos">+$186,625</td><td class="num pos">+$167,962</td></tr><tr><td class="">SMB</td><td class="num">$399,456</td><td class="num pos">+$24,966</td><td class="num pos">+$44,384</td><td class="num pos">+$39,946</td></tr></tbody></table>
+      <div class="callout">
+        <strong>Lever Diagnostic:</strong> Highest velocity engine is <strong>Enterprise ($2.72M/qtr)</strong>.
+        Lifting blended Win Rate by <strong>+3 pts</strong> adds <strong>+$289.4K/qtr</strong>; compressing cycle length by <strong>-10%</strong> adds <strong>+$533.1K/qtr</strong>.
+      </div>
+      <div style="margin-top:8px;">
+        <div class="sec-tag">05 · Open Pipeline Risk Distribution</div>
+        <div class="chart-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 122" style="font-family: Inter, -apple-system, sans-serif;"><text x="72" y="30.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">At Risk</text><rect x="80" y="18.0" width="275" height="18" rx="4" fill="#FAF8F5"/><rect x="80" y="18.0" width="62.2" height="18" rx="4" fill="#C93B3B"/><text x="148.2" y="30.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$1.57M · 13 deals (11.3%)</text><text x="72" y="64.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Watch</text><rect x="80" y="52.0" width="275" height="18" rx="4" fill="#FAF8F5"/><rect x="80" y="52.0" width="275.0" height="18" rx="4" fill="#D98A1C"/><text x="361.0" y="64.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$6.93M · 36 deals (49.9%)</text><text x="72" y="98.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Clean</text><rect x="80" y="86.0" width="275" height="18" rx="4" fill="#FAF8F5"/><rect x="80" y="86.0" width="213.9" height="18" rx="4" fill="#1F8A65"/><text x="299.9" y="98.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$5.39M · 20 deals (38.8%)</text></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-tag">06 · Actionable CRM Hygiene Watchlist (Past-Due, Missing NextStep, Pushes ≥ 3)</div>
+    <h2>Top Open Deals Requiring Immediate Manager Inspection</h2>
+    <table><thead><tr><th class="">Opportunity</th><th class="">Seg</th><th class="">Stage</th><th class="">Close Date</th><th class="num">Open ARR</th><th class="num">Pushes</th><th class="num">Risk</th></tr></thead><tbody><tr><td class="">Cornerstone Morgan Restaurant Group - New Business (32 loc)</td><td class="">Enterprise</td><td class="">Negotiation/Review</td><td class="">2026-12-06</td><td class="num">$359,631</td><td class="num">5</td><td><span class="pill pill-neg">At Risk</span></td></tr><tr><td class="">Gray Dining Collective - FY27 Renewal</td><td class="">Mid-Market</td><td class="">Qualification</td><td class="">2027-04-19</td><td class="num">$117,978</td><td class="num">4</td><td><span class="pill pill-neg">At Risk</span></td></tr><tr><td class="">Oak Brasserie Hospitality Group - FY27 Renewal</td><td class="">Mid-Market</td><td class="">Value Proposition</td><td class="">2027-03-15</td><td class="num">$109,950</td><td class="num">3</td><td><span class="pill pill-neg">At Risk</span></td></tr><tr><td class="">Southside Coleman Kitchens - Cross-Sell Expansion</td><td class="">Enterprise</td><td class="">Value Proposition</td><td class="">2026-11-11</td><td class="num">$73,735</td><td class="num">2</td><td><span class="pill pill-neg">At Risk</span></td></tr><tr><td class="">Joseph Dining Collective - Location Expansion</td><td class="">Mid-Market</td><td class="">Value Proposition</td><td class="">2026-11-12</td><td class="num">$32,917</td><td class="num">0</td><td><span class="pill pill-neg">At Risk</span></td></tr><tr><td class="">Foundry Osteria - New Business (1 loc)</td><td class="">SMB</td><td class="">Proposal/Price Quote</td><td class="">2026-10-21</td><td class="num">$17,161</td><td class="num">0</td><td><span class="pill pill-neg">At Risk</span></td></tr><tr><td class="">Cornerstone Wings Hospitality Group - Cross-Sell Expansion</td><td class="">Mid-Market</td><td class="">Value Proposition</td><td class="">2026-12-13</td><td class="num">$9,182</td><td class="num">2</td><td><span class="pill pill-neg">At Risk</span></td></tr><tr><td class="">Foundry Weeks Concepts - FY27 Renewal</td><td class="">Enterprise</td><td class="">Value Proposition</td><td class="">2027-02-20</td><td class="num">$1,007,219</td><td class="num">6</td><td><span class="pill pill-warn">Watch</span></td></tr><tr><td class="">Harbor Young Kitchens - FY26 Renewal</td><td class="">Enterprise</td><td class="">Negotiation/Review</td><td class="">2026-12-25</td><td class="num">$865,726</td><td class="num">0</td><td><span class="pill pill-warn">Watch</span></td></tr></tbody></table>
+  </div>
+</div>
+
+<!-- PAGE 3: Product Pillar Mix + Franchise Hierarchy + Cross-Sell Whitespace -->
+<div class="page page-break">
+  <div class="grid-2">
+    <div class="card">
+      <div class="sec-tag">07 · Multi-Hop OLI → Product2 Pillar Traversal</div>
+      <h2>Won ARR &amp; Customer Attach Rate by Product Pillar</h2>
+      <div class="chart-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 188" style="font-family: Inter, -apple-system, sans-serif;"><text x="152" y="27.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Payments &amp; FinTech</text><rect x="160" y="15.0" width="215" height="18" rx="4" fill="#FAF8F5"/><rect x="160" y="15.0" width="215.0" height="18" rx="4" fill="#E85D2A"/><text x="381.0" y="27.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$11.78M · 89% attach</text><text x="152" y="55.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Core POS &amp; Hardware</text><rect x="160" y="43.0" width="215" height="18" rx="4" fill="#FAF8F5"/><rect x="160" y="43.0" width="98.8" height="18" rx="4" fill="#3B526B"/><text x="264.8" y="55.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$5.41M · 100% attach</text><text x="152" y="83.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Digital Ordering &amp; Guest</text><rect x="160" y="71.0" width="215" height="18" rx="4" fill="#FAF8F5"/><rect x="160" y="71.0" width="7.8" height="18" rx="4" fill="#3B526B"/><text x="173.8" y="83.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$426.7K · 26% attach</text><text x="152" y="111.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Back-of-House &amp; Ops</text><rect x="160" y="99.0" width="215" height="18" rx="4" fill="#FAF8F5"/><rect x="160" y="99.0" width="7.4" height="18" rx="4" fill="#3B526B"/><text x="173.4" y="111.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$408.1K · 20% attach</text><text x="152" y="139.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Team &amp; Payroll</text><rect x="160" y="127.0" width="215" height="18" rx="4" fill="#FAF8F5"/><rect x="160" y="127.0" width="5.0" height="18" rx="4" fill="#3B526B"/><text x="171.0" y="139.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$272.1K · 14% attach</text><text x="152" y="167.5" text-anchor="end" font-size="9.2" font-weight="600" fill="#14191F">Analytics, API &amp; Services</text><rect x="160" y="155.0" width="215" height="18" rx="4" fill="#FAF8F5"/><rect x="160" y="155.0" width="3.1" height="18" rx="4" fill="#3B526B"/><text x="169.1" y="167.5" text-anchor="start" font-size="8.8" font-weight="700" fill="#14191F" font-family="JetBrains Mono, monospace">$171.3K · 13% attach</text></svg></div>
+    </div>
+    <div class="card">
+      <div class="sec-tag">08 · Account Self-Join Hierarchy (ParentId Rollup)</div>
+      <h2>Multi-Unit Franchise Group ARR &amp; Pipeline Rollup</h2>
+      <table><thead><tr><th class="">Franchise Parent</th><th class="">Segment</th><th class="num">Child Accts</th><th class="num">Locations</th><th class="num">Active Contract ARR</th><th class="num">Won ARR</th><th class="num">Open Pipe ARR</th></tr></thead><tbody><tr><td class="">Pacific Walsh Restaurant Group</td><td class="">Enterprise</td><td class="num">7</td><td class="num">286</td><td class="num">$3,284,728</td><td class="num">$2,633,435</td><td class="num">$132,887</td></tr><tr><td class="">Foundry Weeks Concepts</td><td class="">Enterprise</td><td class="num">8</td><td class="num">241</td><td class="num">$2,982,420</td><td class="num">$2,127,647</td><td class="num">$2,262,021</td></tr><tr><td class="">Olive Juarez Concepts</td><td class="">Enterprise</td><td class="num">10</td><td class="num">280</td><td class="num">$2,337,119</td><td class="num">$1,945,309</td><td class="num">$1,830,929</td></tr><tr><td class="">Copper Johnston Concepts</td><td class="">Enterprise</td><td class="num">4</td><td class="num">137</td><td class="num">$2,463,828</td><td class="num">$1,822,771</td><td class="num">$512,384</td></tr><tr><td class="">Canyon Hall Restaurant Group</td><td class="">Enterprise</td><td class="num">5</td><td class="num">151</td><td class="num">$2,062,969</td><td class="num">$1,592,602</td><td class="num">$623,139</td></tr><tr><td class="">Ember Rogers Franchise Partners</td><td class="">Enterprise</td><td class="num">6</td><td class="num">212</td><td class="num">$1,404,718</td><td class="num">$1,177,508</td><td class="num">$1,278,222</td></tr><tr><td class="">Southside Mitchell Dining Collective</td><td class="">Enterprise</td><td class="num">4</td><td class="num">90</td><td class="num">$709,476</td><td class="num">$566,746</td><td class="num">$109,839</td></tr></tbody></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-tag">09 · Account × Pillar Whitespace Engine + Primary Buyer Contact Subquery</div>
+    <h2>Top 10 Cross-Sell Expansion Targets (Highest Gap: Team &amp; Payroll ($1.28M TAM across 47 customers))</h2>
+    <table><thead><tr><th class="">Target Account</th><th class="">Seg</th><th class="num">Locs</th><th class="num">Current ARR</th><th class="">Whitespace Pillars</th><th class="num">Est. TAM</th><th class="">Primary Buyer</th></tr></thead><tbody><tr><td class="">Ember Rogers Franchise Partners</td><td class="">Enterprise</td><td class="num">51</td><td class="num">$196,942</td><td class="">Analytics, API &amp; Services, Digital Ordering &amp; Guest, Payments &amp; FinTech, Team &amp; Payroll</td><td class="num">$603,348</td><td class="">Rachel Russell</td></tr><tr><td class="">Ember Smith Concepts</td><td class="">Enterprise</td><td class="num">48</td><td class="num">$512,384</td><td class="">Analytics, API &amp; Services, Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Team &amp; Payroll</td><td class="num">$249,070</td><td class="">Donald Green</td></tr><tr><td class="">Midtown Lamb Dining Collective</td><td class="">Enterprise</td><td class="num">63</td><td class="num">$609,128</td><td class="">Analytics, API &amp; Services, Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Team &amp; Payroll</td><td class="num">$249,070</td><td class="">Andrew Hudson</td></tr><tr><td class="">Pacific Walsh Restaurant Group</td><td class="">Enterprise</td><td class="num">78</td><td class="num">$920,357</td><td class="">Analytics, API &amp; Services, Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Team &amp; Payroll</td><td class="num">$249,070</td><td class="">Angela Smith</td></tr><tr><td class="">Olive Young Kitchens</td><td class="">Enterprise</td><td class="num">33</td><td class="num">$272,474</td><td class="">Analytics, API &amp; Services, Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Team &amp; Payroll</td><td class="num">$249,070</td><td class="">Sheena Hawkins</td></tr><tr><td class="">Foundry Weeks Concepts</td><td class="">Enterprise</td><td class="num">84</td><td class="num">$1,201,433</td><td class="">Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Team &amp; Payroll</td><td class="num">$215,261</td><td class="">Brittany Ramirez</td></tr><tr><td class="">Canyon Hall Restaurant Group</td><td class="">Enterprise</td><td class="num">42</td><td class="num">$534,532</td><td class="">Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Team &amp; Payroll</td><td class="num">$215,261</td><td class="">Christopher Snyder</td></tr><tr><td class="">Olive Brandt Hospitality Group</td><td class="">Enterprise</td><td class="num">58</td><td class="num">$601,371</td><td class="">Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Team &amp; Payroll</td><td class="num">$215,261</td><td class="">Jason Schmidt</td></tr><tr><td class="">Silver Cole Dining Collective</td><td class="">Enterprise</td><td class="num">64</td><td class="num">$757,436</td><td class="">Analytics, API &amp; Services, Back-of-House &amp; Ops, Digital Ordering &amp; Guest</td><td class="num">$204,138</td><td class="">Lisa Keith</td></tr><tr><td class="">Rustic Cellar Restaurant Group</td><td class="">Mid-Market</td><td class="num">13</td><td class="num">$33,492</td><td class="">Analytics, API &amp; Services, Back-of-House &amp; Ops, Digital Ordering &amp; Guest, Payments &amp; FinTech, Team &amp; Payroll</td><td class="num">$201,427</td><td class="">Richard Garza</td></tr></tbody></table>
+  </div>
+</div>
+
+</body>
+</html>
