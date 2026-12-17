@@ -12,6 +12,7 @@ from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
+from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 import pandas as pd
@@ -740,85 +741,161 @@ def _add_sheet_banner(ws: Any, title: str, subtitle: str, max_col: int = 8) -> N
     ws.row_dimensions[2].height = 19
 
 
+def _write_raw_sheet(ws: Any, df: pd.DataFrame, currency_cols: set[str], pct_cols: set[str], date_cols: set[str]) -> int:
+    """Write a clean, filterable raw Salesforce data tab backing live SUMIFS/COUNTIFS formulas."""
+    header_fill = PatternFill("solid", fgColor="3B526B")
+    header_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    body_font = Font(name="Calibri", size=9.5, color="14191F")
+    thin_side = Side(style="thin", color="E6E0D6")
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    cols = list(df.columns)
+    for c_idx, col_name in enumerate(cols, start=1):
+        c = ws.cell(row=1, column=c_idx, value=col_name)
+        c.fill = header_fill
+        c.font = header_font
+        c.alignment = Alignment(horizontal="left", vertical="center")
+        c.border = border
+    ws.row_dimensions[1].height = 22
+
+    for r_idx, (_, row) in enumerate(df.iterrows(), start=2):
+        for c_idx, col_name in enumerate(cols, start=1):
+            val = row[col_name]
+            if val is None or (isinstance(val, float) and pd.isna(val)):
+                val = None
+            c = ws.cell(row=r_idx, column=c_idx, value=val)
+            c.font = body_font
+            c.border = border
+            if col_name in currency_cols:
+                c.number_format = "$#,##0.00"
+            elif col_name in pct_cols:
+                c.number_format = "0.0%"
+            elif col_name in date_cols:
+                c.number_format = "yyyy-mm-dd"
+
+    end_row = max(2, len(df) + 1)
+    for c_idx, col_name in enumerate(cols, start=1):
+        col_ltr = get_column_letter(c_idx)
+        ws.column_dimensions[col_ltr].width = min(34, max(12, len(col_name) + 4))
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{end_row}"
+    return end_row
+
+
 def export_revops_xlsx(
     bundle: RevOpsAnalysisBundle,
     xlsx_path: str | Path,
 ) -> Path:
-    """Create a 7-tab TableStack-branded Excel workbook with live formulas and native charts."""
+    """Create a 9-tab (7 executive + 2 raw Salesforce API) formula-driven Excel workbook."""
     out = Path(xlsx_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
     wb = Workbook()
 
-    # ------------------------------------------------------------------
-    # Tab 1: Executive Summary
-    # ------------------------------------------------------------------
+    # Shared finance-standard fonts & fills (Blue = editable input, Green = cross-sheet link)
+    input_font = Font(name="Calibri", size=10, bold=True, color="0B57D0")
+    input_fill = PatternFill("solid", fgColor="FFF8E7")
+    link_font = Font(name="Calibri", size=11, bold=True, color="1F8A65")
+    bold_dark = Font(name="Calibri", size=10, bold=True, color="14191F")
+    total_fill = PatternFill("solid", fgColor="EEF2F6")
+    header_fill = PatternFill("solid", fgColor="14191F")
+    header_font = Font(name="Calibri", size=10, bold=True, color="FAF8F5")
+    thin_side = Side(style="thin", color="E6E0D6")
+    top_thick = Side(style="medium", color="14191F")
+    cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    total_border = Border(left=thin_side, right=thin_side, top=top_thick, bottom=top_thick)
+
+    # Create executive tabs in presentation order first, raw tabs at the end
     ws_exec = wb.active
     ws_exec.title = "Executive Summary"
-    _add_sheet_banner(
-        ws_exec,
-        "LIVE SALESFORCE REVOPS EXECUTIVE SUMMARY",
-        f"Source: {bundle.instance_url} · Chained SOQL + Python ({bundle.api_calls} queries) · As of {bundle.as_of_date.isoformat()}",
-        max_col=7,
+    ws_arr = wb.create_sheet("ARR by Segment & Type")
+    ws_qtr = wb.create_sheet("Quarterly Bookings")
+    ws_pil = wb.create_sheet("Product Pillar Mix")
+    ws_vel = wb.create_sheet("Pipeline Velocity & Levers")
+    ws_hyg = wb.create_sheet("Open Pipeline Hygiene")
+    ws_ws = wb.create_sheet("Franchise & Whitespace")
+    ws_raw_opps = wb.create_sheet("Raw_Opportunities")
+    ws_raw_olis = wb.create_sheet("Raw_Won_OLIs")
+
+    def _num(df: pd.DataFrame, col: str, default: float = 0.0) -> pd.Series:
+        s = df[col] if col in df.columns else pd.Series(default, index=df.index)
+        return pd.to_numeric(s, errors="coerce").fillna(default)
+
+    # ------------------------------------------------------------------
+    # Tab 8: Raw_Opportunities (Live Salesforce Opportunity Pull)
+    # ------------------------------------------------------------------
+    opps_src = bundle.raw_opportunities.copy()
+    close_dt = pd.to_datetime(opps_src["CloseDate"], errors="coerce")
+    raw_opps_df = pd.DataFrame(
+        {
+            "Id": opps_src["Id"].astype(str),
+            "Name": opps_src["Name"].fillna("").astype(str),
+            "Account_Name": opps_src.get("Account.Name", pd.Series("", index=opps_src.index)).fillna("").astype(str),
+            "Opportunity_Type": opps_src.get("Type", pd.Series("Other", index=opps_src.index)).fillna("Other").astype(str),
+            "StageName": opps_src.get("StageName", pd.Series("", index=opps_src.index)).fillna("").astype(str),
+            "CloseDate": [d.date() if pd.notna(d) else None for d in close_dt],
+            "Close_Quarter": [str(d.to_period("Q")) if pd.notna(d) else "" for d in close_dt],
+            "IsClosed": opps_src["IsClosed"].fillna(False).astype(bool),
+            "IsWon": opps_src["IsWon"].fillna(False).astype(bool),
+            "Segment": opps_src.get("Segment__c", pd.Series("Unassigned", index=opps_src.index)).fillna("Unassigned").astype(str),
+            "Probability": _num(opps_src, "Probability", 0.0) / 100.0,
+            "New_ARR": _num(opps_src, "New_ARR__c", 0.0).round(2),
+            "Expansion_ARR": _num(opps_src, "Expansion_ARR__c", 0.0).round(2),
+            "Renewal_ARR": _num(opps_src, "Renewal_ARR__c", 0.0).round(2),
+            "Total_ARR": _num(opps_src, "Total_ARR__c", 0.0).round(2),
+            "Amount_TCV": _num(opps_src, "Amount", 0.0).round(2),
+            "Weighted_ARR": 0.0,  # overwritten with =O{r}*K{r} formula below
+            "Discount_Pct": _num(opps_src, "Discount_Pct__c", 0.0) / 100.0,
+            "Push_Count": _num(opps_src, "Push_Count__c", 0).astype(int),
+            "NextStep": opps_src.get("NextStep", pd.Series("", index=opps_src.index)).fillna("").astype(str),
+            "Owner": opps_src.get("Synthetic_Owner_Name__c", pd.Series("", index=opps_src.index)).fillna("").astype(str),
+        }
+    )
+    opp_end = _write_raw_sheet(
+        ws_raw_opps,
+        raw_opps_df,
+        currency_cols={"New_ARR", "Expansion_ARR", "Renewal_ARR", "Total_ARR", "Amount_TCV", "Weighted_ARR"},
+        pct_cols={"Probability", "Discount_Pct"},
+        date_cols={"CloseDate"},
+    )
+    for r in range(2, opp_end + 1):
+        ws_raw_opps[f"Q{r}"] = f"=O{r}*K{r}"
+        ws_raw_opps[f"Q{r}"].number_format = "$#,##0.00"
+
+    # ------------------------------------------------------------------
+    # Tab 9: Raw_Won_OLIs (Live Salesforce Won OpportunityLineItem Pull)
+    # ------------------------------------------------------------------
+    olis_src = bundle.raw_won_olis.copy()
+    raw_olis_df = pd.DataFrame(
+        {
+            "OpportunityId": olis_src.get("OpportunityId", pd.Series("", index=olis_src.index)).fillna("").astype(str),
+            "AccountId": olis_src.get("Opportunity.AccountId", pd.Series("", index=olis_src.index)).fillna("").astype(str),
+            "Account_Name": olis_src.get("Opportunity.Account.Name", pd.Series("", index=olis_src.index)).fillna("").astype(str),
+            "Segment": olis_src.get("Opportunity.Segment__c", pd.Series("", index=olis_src.index)).fillna("").astype(str),
+            "Product_Pillar": olis_src.get("Product2.Product_Pillar__c", pd.Series("Unassigned", index=olis_src.index)).fillna("Unassigned").astype(str),
+            "Product_Name": olis_src.get("Product2.Name", pd.Series("", index=olis_src.index)).fillna("").astype(str),
+            "Quantity": _num(olis_src, "Quantity", 0).astype(int),
+            "Total_ARR": _num(olis_src, "Total_ARR__c", 0.0).round(2),
+            "One_Time_Amount": _num(olis_src, "One_Time_Amount__c", 0.0).round(2),
+            "TotalPrice_TCV": _num(olis_src, "TotalPrice", 0.0).round(2),
+            "Discount_Pct": _num(olis_src, "Discount_Pct__c", 0.0) / 100.0,
+        }
+    )
+    oli_end = _write_raw_sheet(
+        ws_raw_olis,
+        raw_olis_df,
+        currency_cols={"Total_ARR", "One_Time_Amount", "TotalPrice_TCV"},
+        pct_cols={"Discount_Pct"},
+        date_cols=set(),
     )
 
-    k = bundle.kpis
-    rec = bundle.reconciliation
-    kpi_rows = [
-        ("Closed-Won ARR", k["total_won_arr"], "$#,##0", f"{k['won_deals']} won deals ({k['blended_win_rate_pct']:.1f}% blended win rate)"),
-        ("Open Pipeline ARR", k["open_pipeline_arr"], "$#,##0", f"{k['open_deals']} open deals ({fmt_currency_short(k['weighted_pipeline_arr'])} stage-weighted)"),
-        ("Quarterly Pipeline Velocity", k["quarterly_velocity_arr"], "$#,##0", "Opps × Win Rate × ASP / Cycle Days × 90"),
-        ("At-Risk Open Pipeline ARR", k["at_risk_pipeline_arr"], "$#,##0", f"{k['at_risk_pipeline_pct']:.1f}% of open pipeline has ≥2 hygiene flags or past-due ≥$50K"),
-        ("Cross-Sell Whitespace TAM", k["cross_sell_whitespace_tam"], "$#,##0", f"{k['customer_accounts']} active customer accounts with missing product pillars"),
-        ("Multi-Unit Franchise Groups", k["franchise_groups"], "#,##0", "Parent-child Account hierarchies rolled up via ParentId"),
-    ]
-
-    for col_i, h in enumerate(["Executive Metric", "Value", "Context / Formula"], start=1):
-        cell = ws_exec.cell(row=4, column=col_i, value=h)
-        cell.fill = PatternFill("solid", fgColor="14191F")
-        cell.font = Font(name="Calibri", size=10, bold=True, color="FAF8F5")
-    ws_exec.row_dimensions[4].height = 22
-
-    for idx, (metric, val, num_fmt, note) in enumerate(kpi_rows, start=5):
-        ws_exec.cell(row=idx, column=1, value=metric).font = Font(name="Calibri", size=10, bold=True, color="14191F")
-        vc = ws_exec.cell(row=idx, column=2, value=val)
-        vc.number_format = num_fmt
-        vc.font = Font(name="Calibri", size=11, bold=True, color="E85D2A" if idx == 5 else "14191F")
-        vc.alignment = Alignment(horizontal="right")
-        ws_exec.cell(row=idx, column=3, value=note).font = Font(name="Calibri", size=9.5, color="5F6B7A")
-
-    # Reconciliation Tie-Out Box
-    ws_exec.cell(row=12, column=1, value="Reconciliation Tie-Out Check").font = Font(name="Calibri", size=10, bold=True)
-    ws_exec.cell(row=12, column=2, value="Variance").font = Font(name="Calibri", size=10, bold=True)
-    ws_exec.cell(row=12, column=3, value="Status").font = Font(name="Calibri", size=10, bold=True)
-    for r_i, (lbl, var) in enumerate(
-        [
-            ("New + Expansion + Renewal ARR vs Total_ARR__c", rec["arr_component_variance"]),
-            ("Won Opportunity Amount vs SUM(OpportunityLineItem.TotalPrice)", rec["opp_vs_oli_tcv_variance"]),
-        ],
-        start=13,
-    ):
-        ws_exec.cell(row=r_i, column=1, value=lbl)
-        vc = ws_exec.cell(row=r_i, column=2, value=var)
-        vc.number_format = "$#,##0.00"
-        sc = ws_exec.cell(row=r_i, column=3, value="PASS" if abs(var) < 1.0 else "CHECK")
-        sc.fill = PatternFill("solid", fgColor="E8F5F0" if abs(var) < 1.0 else "FDECEC")
-        sc.font = Font(name="Calibri", size=10, bold=True, color="1F8A65" if abs(var) < 1.0 else "C93B3B")
-        sc.alignment = Alignment(horizontal="center")
-
-    ws_exec.column_dimensions["A"].width = 44
-    ws_exec.column_dimensions["B"].width = 20
-    ws_exec.column_dimensions["C"].width = 58
-    ws_exec.freeze_panes = "A5"
-
     # ------------------------------------------------------------------
-    # Tab 2: ARR by Segment & Type (with live Excel Win Rate & ASP formulas)
+    # Tab 2: ARR by Segment & Type (100% Live COUNTIFS / SUMIFS / AVERAGEIFS)
     # ------------------------------------------------------------------
-    ws_arr = wb.create_sheet("ARR by Segment & Type")
     _add_sheet_banner(
         ws_arr,
         "CLOSED-WON ARR & WIN RATE BY SEGMENT × TYPE",
-        "Win Rate (Col E) and ASP ARR (Col K) are live Excel formulas referencing Won/Lost Deals and Total Won ARR.",
+        "100% live COUNTIFS / SUMIFS / AVERAGEIFS / IFERROR formulas backed by Raw_Opportunities.",
         max_col=12,
     )
     last_arr = _style_sheet_table(
@@ -830,26 +907,37 @@ def export_revops_xlsx(
         int_cols={"Won_Deals", "Lost_Deals"},
         add_total_row=True,
     )
-    # Replace Win_Rate_Pct (col E) and ASP_ARR (col K) with live Excel formulas
+    seg_rng = f"Raw_Opportunities!$J$2:$J${opp_end}"
+    type_rng = f"Raw_Opportunities!$D$2:$D${opp_end}"
+    closed_rng = f"Raw_Opportunities!$H$2:$H${opp_end}"
+    won_rng = f"Raw_Opportunities!$I$2:$I${opp_end}"
+
     for r in range(5, last_arr):
+        ws_arr[f"C{r}"] = f"=COUNTIFS({seg_rng},A{r},{type_rng},B{r},{won_rng},TRUE)"
+        ws_arr[f"D{r}"] = f"=COUNTIFS({seg_rng},A{r},{type_rng},B{r},{closed_rng},TRUE,{won_rng},FALSE)"
         ws_arr[f"E{r}"] = f"=IFERROR(C{r}/(C{r}+D{r}),0)"
-        ws_arr[f"E{r}"].number_format = "0.0%"
+        ws_arr[f"F{r}"] = f"=SUMIFS(Raw_Opportunities!$L$2:$L${opp_end},{seg_rng},A{r},{type_rng},B{r},{won_rng},TRUE)"
+        ws_arr[f"G{r}"] = f"=SUMIFS(Raw_Opportunities!$M$2:$M${opp_end},{seg_rng},A{r},{type_rng},B{r},{won_rng},TRUE)"
+        ws_arr[f"H{r}"] = f"=SUMIFS(Raw_Opportunities!$N$2:$N${opp_end},{seg_rng},A{r},{type_rng},B{r},{won_rng},TRUE)"
+        ws_arr[f"I{r}"] = f"=SUMIFS(Raw_Opportunities!$O$2:$O${opp_end},{seg_rng},A{r},{type_rng},B{r},{won_rng},TRUE)"
+        ws_arr[f"J{r}"] = f"=SUMIFS(Raw_Opportunities!$P$2:$P${opp_end},{seg_rng},A{r},{type_rng},B{r},{won_rng},TRUE)"
         ws_arr[f"K{r}"] = f"=IFERROR(I{r}/C{r},0)"
-        ws_arr[f"K{r}"].number_format = "$#,##0"
+        ws_arr[f"L{r}"] = f"=IFERROR(AVERAGEIFS(Raw_Opportunities!$R$2:$R${opp_end},{seg_rng},A{r},{type_rng},B{r},{won_rng},TRUE),0)"
     if last_arr > 5:
         ws_arr[f"E{last_arr}"] = f"=IFERROR(C{last_arr}/(C{last_arr}+D{last_arr}),0)"
         ws_arr[f"E{last_arr}"].number_format = "0.0%"
         ws_arr[f"K{last_arr}"] = f"=IFERROR(I{last_arr}/C{last_arr},0)"
         ws_arr[f"K{last_arr}"].number_format = "$#,##0"
+        ws_arr[f"L{last_arr}"] = f"=IFERROR(AVERAGEIF({won_rng},TRUE,Raw_Opportunities!$R$2:$R${opp_end}),0)"
+        ws_arr[f"L{last_arr}"].number_format = "0.0%"
 
     # ------------------------------------------------------------------
-    # Tab 3: Quarterly Bookings + Native Column Chart
+    # Tab 3: Quarterly Bookings (100% Live SUMIFS + QoQ Delta & Growth %)
     # ------------------------------------------------------------------
-    ws_qtr = wb.create_sheet("Quarterly Bookings")
     _add_sheet_banner(
         ws_qtr,
         "QUARTERLY CLOSED-WON ARR TRAJECTORY",
-        "Aggregated from live Salesforce Opportunity CloseDate in Python.",
+        "100% live COUNTIFS / SUMIFS / QoQ growth formulas backed by Raw_Opportunities.",
         max_col=12,
     )
     last_qtr = _style_sheet_table(
@@ -861,6 +949,29 @@ def export_revops_xlsx(
         int_cols={"Closed_Deals", "Won_Deals"},
         add_total_row=True,
     )
+    qtr_rng = f"Raw_Opportunities!$G$2:$G${opp_end}"
+    for r in range(5, last_qtr):
+        ws_qtr[f"B{r}"] = f"=COUNTIFS({qtr_rng},A{r},{closed_rng},TRUE)"
+        ws_qtr[f"C{r}"] = f"=COUNTIFS({qtr_rng},A{r},{won_rng},TRUE)"
+        ws_qtr[f"D{r}"] = f"=IFERROR(C{r}/B{r},0)"
+        ws_qtr[f"E{r}"] = f"=SUMIFS(Raw_Opportunities!$L$2:$L${opp_end},{qtr_rng},A{r},{won_rng},TRUE)"
+        ws_qtr[f"F{r}"] = f"=SUMIFS(Raw_Opportunities!$M$2:$M${opp_end},{qtr_rng},A{r},{won_rng},TRUE)"
+        ws_qtr[f"G{r}"] = f"=SUMIFS(Raw_Opportunities!$N$2:$N${opp_end},{qtr_rng},A{r},{won_rng},TRUE)"
+        ws_qtr[f"H{r}"] = f"=SUMIFS(Raw_Opportunities!$O$2:$O${opp_end},{qtr_rng},A{r},{won_rng},TRUE)"
+        ws_qtr[f"I{r}"] = f"=SUMIFS(Raw_Opportunities!$P$2:$P${opp_end},{qtr_rng},A{r},{won_rng},TRUE)"
+        ws_qtr[f"J{r}"] = f"=IFERROR(H{r}/C{r},0)"
+        if r == 5:
+            ws_qtr[f"K{r}"] = None
+            ws_qtr[f"L{r}"] = None
+        else:
+            ws_qtr[f"K{r}"] = f"=H{r}-H{r - 1}"
+            ws_qtr[f"L{r}"] = f"=IFERROR((H{r}-H{r - 1})/H{r - 1},0)"
+    if last_qtr > 5:
+        ws_qtr[f"D{last_qtr}"] = f"=IFERROR(C{last_qtr}/B{last_qtr},0)"
+        ws_qtr[f"D{last_qtr}"].number_format = "0.0%"
+        ws_qtr[f"J{last_qtr}"] = f"=IFERROR(H{last_qtr}/C{last_qtr},0)"
+        ws_qtr[f"J{last_qtr}"].number_format = "$#,##0"
+
     if len(bundle.bookings_by_quarter) > 0:
         chart = BarChart()
         chart.type = "col"
@@ -877,15 +988,21 @@ def export_revops_xlsx(
         ws_qtr.add_chart(chart, f"A{last_qtr + 2}")
 
     # ------------------------------------------------------------------
-    # Tab 4: Product Pillar Mix + Native Horizontal Bar Chart on Exec Summary
+    # Tab 4: Product Pillar Mix (Live COUNTIF / SUMIF / AVERAGEIF off Raw_Won_OLIs)
     # ------------------------------------------------------------------
-    ws_pil = wb.create_sheet("Product Pillar Mix")
     _add_sheet_banner(
         ws_pil,
         "PRODUCT PILLAR ARR & CUSTOMER ATTACH RATES",
-        "Multi-hop SOQL traversal: OpportunityLineItem -> Opportunity -> Account & Product2.",
+        "Live COUNTIF / SUMIF / AVERAGEIF / Share % formulas backed by Raw_Won_OLIs.",
         max_col=9,
     )
+    total_won_accts = max(1, int(raw_olis_df["AccountId"].nunique())) if len(raw_olis_df) else 1
+    ws_pil["A3"] = "Total Distinct Won Customer Accounts (Denominator for Attach %):"
+    ws_pil["A3"].font = bold_dark
+    ws_pil["D3"] = total_won_accts
+    ws_pil["D3"].font = input_font
+    ws_pil["D3"].number_format = "#,##0"
+
     last_pil = _style_sheet_table(
         ws_pil,
         bundle.product_pillar_mix,
@@ -895,28 +1012,31 @@ def export_revops_xlsx(
         int_cols={"Line_Items", "Customer_Accounts"},
         add_total_row=True,
     )
-    if len(bundle.product_pillar_mix) > 0:
-        pchart = BarChart()
-        pchart.type = "bar"
-        pchart.title = "Closed-Won ARR by Product Pillar"
-        pchart.x_axis.title = "Won ARR ($)"
-        pdata = Reference(ws_pil, min_col=5, min_row=4, max_row=last_pil - 1)
-        pcats = Reference(ws_pil, min_col=1, min_row=5, max_row=last_pil - 1)
-        pchart.add_data(pdata, titles_from_data=True)
-        pchart.set_categories(pcats)
-        pchart.legend = None
-        pchart.width = 16
-        pchart.height = 9
-        ws_exec.add_chart(pchart, "E4")
+    pil_rng = f"Raw_Won_OLIs!$E$2:$E${oli_end}"
+    for r in range(5, last_pil):
+        ws_pil[f"B{r}"] = f"=COUNTIF({pil_rng},A{r})"
+        ws_pil[f"D{r}"] = f"=IFERROR(C{r}/$D$3,0)"
+        ws_pil[f"E{r}"] = f"=SUMIF({pil_rng},A{r},Raw_Won_OLIs!$H$2:$H${oli_end})"
+        ws_pil[f"F{r}"] = f"=IFERROR(E{r}/$E${last_pil},0)"
+        ws_pil[f"G{r}"] = f"=SUMIF({pil_rng},A{r},Raw_Won_OLIs!$I$2:$I${oli_end})"
+        ws_pil[f"H{r}"] = f"=SUMIF({pil_rng},A{r},Raw_Won_OLIs!$J$2:$J${oli_end})"
+        ws_pil[f"I{r}"] = f"=IFERROR(AVERAGEIF({pil_rng},A{r},Raw_Won_OLIs!$K$2:$K${oli_end}),0)"
+    if last_pil > 5:
+        ws_pil[f"C{last_pil}"] = "=$D$3"
+        ws_pil[f"D{last_pil}"] = "=1"
+        ws_pil[f"D{last_pil}"].number_format = "0.0%"
+        ws_pil[f"F{last_pil}"] = f"=SUM(F5:F{last_pil - 1})"
+        ws_pil[f"F{last_pil}"].number_format = "0.0%"
+        ws_pil[f"I{last_pil}"] = f"=IFERROR(AVERAGE(Raw_Won_OLIs!$K$2:$K${oli_end}),0)"
+        ws_pil[f"I{last_pil}"].number_format = "0.0%"
 
     # ------------------------------------------------------------------
-    # Tab 5: Pipeline Velocity & What-If Levers (Live Excel Formulas!)
+    # Tab 5: Pipeline Velocity & Interactive What-If Lever Model
     # ------------------------------------------------------------------
-    ws_vel = wb.create_sheet("Pipeline Velocity & Levers")
     _add_sheet_banner(
         ws_vel,
-        "PIPELINE VELOCITY ENGINE & OPERATIONAL LEVER MODEL",
-        "Edit Open Opps, Win %, ASP, or Cycle Days in rows 5-7 — Daily & Quarterly Velocity recalculate live!",
+        "PIPELINE VELOCITY ENGINE & INTERACTIVE WHAT-IF LEVER MODEL",
+        "Blue cells (Cycle Days & Lever Assumptions) are editable — entire Velocity & What-If model recalculates live!",
         max_col=10,
     )
     last_vel = _style_sheet_table(
@@ -928,18 +1048,50 @@ def export_revops_xlsx(
         int_cols={"Open_Opps", "Avg_Cycle_Days"},
         add_total_row=True,
     )
-    # Put live Velocity formulas in Col I (ARR/Day) and Col J (ARR/Quarter)
     for r in range(5, last_vel):
+        ws_vel[f"B{r}"] = f"=COUNTIFS({seg_rng},A{r},{closed_rng},FALSE)"
+        ws_vel[f"C{r}"] = f"=SUMIFS(Raw_Opportunities!$O$2:$O${opp_end},{seg_rng},A{r},{closed_rng},FALSE)"
+        ws_vel[f"D{r}"] = f"=SUMIFS(Raw_Opportunities!$Q$2:$Q${opp_end},{seg_rng},A{r},{closed_rng},FALSE)"
+        ws_vel[f"E{r}"] = f"=IFERROR(COUNTIFS({seg_rng},A{r},{won_rng},TRUE)/COUNTIFS({seg_rng},A{r},{closed_rng},TRUE),0)"
+        ws_vel[f"F{r}"] = f"=IFERROR(AVERAGEIFS(Raw_Opportunities!$O$2:$O${opp_end},{seg_rng},A{r},{won_rng},TRUE),0)"
+        ws_vel[f"G{r}"].font = input_font
+        ws_vel[f"G{r}"].fill = input_fill
         ws_vel[f"I{r}"] = f"=IFERROR((B{r}*E{r}*F{r})/G{r},0)"
         ws_vel[f"I{r}"].number_format = "$#,##0"
         ws_vel[f"J{r}"] = f"=I{r}*90"
         ws_vel[f"J{r}"].number_format = "$#,##0"
+    if last_vel > 5:
+        ws_vel[f"E{last_vel}"] = f"=IFERROR(COUNTIF({won_rng},TRUE)/COUNTIF({closed_rng},TRUE),0)"
+        ws_vel[f"E{last_vel}"].number_format = "0.0%"
+        ws_vel[f"F{last_vel}"] = f"=IFERROR(AVERAGEIF({won_rng},TRUE,Raw_Opportunities!$O$2:$O${opp_end}),0)"
+        ws_vel[f"F{last_vel}"].number_format = "$#,##0"
 
-    lever_start = last_vel + 3
-    ws_vel.cell(row=lever_start - 1, column=1, value="WHAT-IF QUARTERLY VELOCITY UPLIFT BY LEVER").font = Font(
-        name="Calibri", size=11, bold=True, color="E85D2A"
+    # Editable What-If Assumption Inputs (Blue font + Cream highlight)
+    assump_row = last_vel + 2
+    ws_vel.cell(row=assump_row, column=1, value="EDITABLE WHAT-IF LEVER ASSUMPTIONS:").font = Font(
+        name="Calibri", size=10, bold=True, color="E85D2A"
     )
-    _style_sheet_table(
+    assump_specs = [
+        (3, "Win Rate Lift", 0.03, "+0.0%;-0.0%"),
+        (4, "Cycle Compression", -0.10, "+0.0%;-0.0%"),
+        (5, "ASP Lift", 0.10, "+0.0%;-0.0%"),
+    ]
+    for col_i, lbl, default_v, nfmt in assump_specs:
+        lbl_cell = ws_vel.cell(row=assump_row, column=col_i, value=lbl)
+        lbl_cell.font = Font(name="Calibri", size=9, bold=True, color="5F6B7A")
+        lbl_cell.alignment = Alignment(horizontal="right")
+        val_cell = ws_vel.cell(row=assump_row + 1, column=col_i, value=default_v)
+        val_cell.font = input_font
+        val_cell.fill = input_fill
+        val_cell.number_format = nfmt
+        val_cell.border = cell_border
+        val_cell.alignment = Alignment(horizontal="right")
+    ws_vel.cell(row=assump_row + 1, column=1, value="Change blue cells to test scenarios →").font = Font(
+        name="Calibri", size=9, italic=True, color="5F6B7A"
+    )
+
+    lever_start = assump_row + 3
+    last_lev = _style_sheet_table(
         ws_vel,
         bundle.velocity_levers,
         start_row=lever_start,
@@ -953,65 +1105,328 @@ def export_revops_xlsx(
         int_cols=set(),
         add_total_row=True,
     )
+    inp_r = assump_row + 1
+    for idx, lr in enumerate(range(lever_start + 1, last_lev)):
+        sr = 5 + idx  # matching segment row in top Velocity table
+        ws_vel[f"B{lr}"] = f"=J{sr}"
+        ws_vel[f"C{lr}"] = f"=IFERROR((B{sr}*MIN(0.98,E{sr}+$C${inp_r})*F{sr})/G{sr}*90,0)-B{lr}"
+        ws_vel[f"D{lr}"] = f"=IFERROR((B{sr}*E{sr}*F{sr})/(G{sr}*(1+$D${inp_r}))*90,0)-B{lr}"
+        ws_vel[f"E{lr}"] = f"=IFERROR((B{sr}*E{sr}*(F{sr}*(1+$E${inp_r})))/G{sr}*90,0)-B{lr}"
+        for col_ltr in ("C", "D", "E"):
+            ws_vel[f"{col_ltr}{lr}"].number_format = "+$#,##0;($#,##0);\"-\""
+    for col_ltr in ("C", "D", "E"):
+        ws_vel[f"{col_ltr}{last_lev}"].number_format = "+$#,##0;($#,##0);\"-\""
 
     # ------------------------------------------------------------------
-    # Tab 6: Open Pipeline Hygiene Watchlist
+    # Tab 6: Open Pipeline Hygiene (100% Live Row-Level Risk Scoring + Summary)
     # ------------------------------------------------------------------
-    ws_hyg = wb.create_sheet("Open Pipeline Hygiene")
     _add_sheet_banner(
         ws_hyg,
         "OPEN PIPELINE CRM HYGIENE & RISK WATCHLIST",
-        "Scored in Python from live Open Opportunities (Past-Due CloseDate, Missing NextStep, Push_Count__c >= 3).",
-        max_col=16,
+        "Edit As-Of Date (B3), High-Value Threshold (D3), or Push Limit (F3) — every risk flag & tier recalculates live!",
+        max_col=17,
     )
+    ws_hyg["A3"] = "As-Of Date:"
+    ws_hyg["A3"].font = bold_dark
+    ws_hyg["B3"] = bundle.as_of_date
+    ws_hyg["B3"].font = input_font
+    ws_hyg["B3"].fill = input_fill
+    ws_hyg["B3"].number_format = "yyyy-mm-dd"
+    ws_hyg["C3"] = "High-ARR Past-Due Cutoff:"
+    ws_hyg["C3"].font = bold_dark
+    ws_hyg["D3"] = 50000
+    ws_hyg["D3"].font = input_font
+    ws_hyg["D3"].fill = input_fill
+    ws_hyg["D3"].number_format = "$#,##0"
+    ws_hyg["E3"] = "Excessive Push Cutoff:"
+    ws_hyg["E3"].font = bold_dark
+    ws_hyg["F3"] = 3
+    ws_hyg["F3"].font = input_font
+    ws_hyg["F3"].fill = input_fill
+    ws_hyg["F3"].number_format = "#,##0"
+
+    # Build deal table with real Excel date & Probability so Weighted ARR & Flags are live formulas
+    open_opps_raw = bundle.raw_opportunities[bundle.raw_opportunities["IsClosed"] == False].copy()  # noqa: E712
+    prob_by_name = dict(
+        zip(
+            open_opps_raw["Name"].astype(str),
+            pd.to_numeric(open_opps_raw.get("Probability", 0.0), errors="coerce").fillna(0.0),
+        )
+    )
+    hyg_df = bundle.open_pipeline_hygiene.copy()
+    hyg_close_dates = pd.to_datetime(hyg_df["CloseDate"], errors="coerce")
+    hyg_export_df = pd.DataFrame(
+        {
+            "Opportunity_Name": hyg_df["Opportunity_Name"],
+            "Account_Name": hyg_df["Account_Name"],
+            "Segment": hyg_df["Segment"],
+            "Type": hyg_df["Type"],
+            "StageName": hyg_df["StageName"],
+            "CloseDate": [d.date() if pd.notna(d) else None for d in hyg_close_dates],
+            "Probability_Pct": [prob_by_name.get(str(n), 0.0) for n in hyg_df["Opportunity_Name"]],
+            "Total_ARR": hyg_df["Total_ARR"],
+            "Weighted_ARR": hyg_df["Weighted_ARR"],
+            "Push_Count": hyg_df["Push_Count"],
+            "NextStep": hyg_df["NextStep"],
+            "Owner": hyg_df["Owner"],
+            "Flag_Past_Due": hyg_df["Flag_Past_Due"],
+            "Flag_Missing_NextStep": hyg_df["Flag_Missing_NextStep"],
+            "Flag_Excessive_Pushes": hyg_df["Flag_Excessive_Pushes"],
+            "Defect_Count": hyg_df["Defect_Count"],
+            "Risk_Tier": hyg_df["Risk_Tier"],
+        }
+    )
+
+    deal_header_row = 10
     last_hyg = _style_sheet_table(
         ws_hyg,
-        bundle.open_pipeline_hygiene,
-        start_row=4,
+        hyg_export_df,
+        start_row=deal_header_row,
         currency_cols={"Total_ARR", "Weighted_ARR"},
-        pct_cols=set(),
+        pct_cols={"Probability_Pct"},
         int_cols={"Push_Count", "Defect_Count"},
         risk_col="Risk_Tier",
         add_total_row=True,
     )
-    ws_hyg.auto_filter.ref = f"A4:P{max(5, last_hyg - 1)}"
+    deal_first = deal_header_row + 1
+    deal_last = max(deal_first, last_hyg - 1)
+    for r in range(deal_first, last_hyg):
+        ws_hyg[f"F{r}"].number_format = "yyyy-mm-dd"
+        ws_hyg[f"I{r}"] = f"=H{r}*G{r}"
+        ws_hyg[f"I{r}"].number_format = "$#,##0"
+        ws_hyg[f"M{r}"] = f"=F{r}<$B$3"
+        ws_hyg[f"N{r}"] = f"=LEN(TRIM(K{r}))=0"
+        ws_hyg[f"O{r}"] = f"=J{r}>=$F$3"
+        ws_hyg[f"P{r}"] = f"=IF(M{r},1,0)+IF(N{r},1,0)+IF(O{r},1,0)"
+        ws_hyg[f"Q{r}"] = f'=IF(OR(P{r}>=2,AND(M{r},H{r}>=$D$3)),"At Risk",IF(P{r}=1,"Watch","Clean"))'
+
+    # Dynamic conditional formatting on Risk_Tier column Q
+    risk_range = f"Q{deal_first}:Q{deal_last}"
+    ws_hyg.conditional_formatting.add(
+        risk_range,
+        CellIsRule(
+            operator="equal",
+            formula=['"At Risk"'],
+            fill=PatternFill("solid", fgColor="FDECEC"),
+            font=Font(name="Calibri", size=10, bold=True, color="C93B3B"),
+        ),
+    )
+    ws_hyg.conditional_formatting.add(
+        risk_range,
+        CellIsRule(
+            operator="equal",
+            formula=['"Watch"'],
+            fill=PatternFill("solid", fgColor="FEF5E7"),
+            font=Font(name="Calibri", size=10, bold=True, color="D98A1C"),
+        ),
+    )
+    ws_hyg.conditional_formatting.add(
+        risk_range,
+        CellIsRule(
+            operator="equal",
+            formula=['"Clean"'],
+            fill=PatternFill("solid", fgColor="E8F5F0"),
+            font=Font(name="Calibri", size=10, bold=True, color="1F8A65"),
+        ),
+    )
+    ws_hyg.auto_filter.ref = f"A{deal_header_row}:Q{deal_last}"
+
+    # Live Risk Tier Summary Mini-Table (Rows 4..8) using COUNTIF / SUMIF
+    for col_i, h in enumerate(["Risk Tier Summary", "Deals", "Open ARR", "% of Open ARR", "Weighted ARR"], start=1):
+        c = ws_hyg.cell(row=4, column=col_i, value=h)
+        c.fill = header_fill
+        c.font = header_font
+        c.border = cell_border
+    for idx, tier in enumerate(["At Risk", "Watch", "Clean"], start=5):
+        ws_hyg.cell(row=idx, column=1, value=tier).font = bold_dark
+        ws_hyg.cell(row=idx, column=2, value=f'=COUNTIF($Q${deal_first}:$Q${deal_last},A{idx})').number_format = "#,##0"
+        ws_hyg.cell(row=idx, column=3, value=f'=SUMIF($Q${deal_first}:$Q${deal_last},A{idx},$H${deal_first}:$H${deal_last})').number_format = "$#,##0"
+        ws_hyg.cell(row=idx, column=4, value=f"=IFERROR(C{idx}/$C$8,0)").number_format = "0.0%"
+        ws_hyg.cell(row=idx, column=5, value=f'=SUMIF($Q${deal_first}:$Q${deal_last},A{idx},$I${deal_first}:$I${deal_last})').number_format = "$#,##0"
+        for c_i in range(1, 6):
+            ws_hyg.cell(row=idx, column=c_i).border = cell_border
+    ws_hyg.cell(row=8, column=1, value="TOTAL").font = bold_dark
+    ws_hyg.cell(row=8, column=2, value="=SUM(B5:B7)").number_format = "#,##0"
+    ws_hyg.cell(row=8, column=3, value="=SUM(C5:C7)").number_format = "$#,##0"
+    ws_hyg.cell(row=8, column=4, value="=SUM(D5:D7)").number_format = "0.0%"
+    ws_hyg.cell(row=8, column=5, value="=SUM(E5:E7)").number_format = "$#,##0"
+    for c_i in range(1, 6):
+        c = ws_hyg.cell(row=8, column=c_i)
+        c.fill = total_fill
+        c.font = bold_dark
+        c.border = total_border
+    ws_hyg.freeze_panes = f"A{deal_first}"
 
     # ------------------------------------------------------------------
-    # Tab 7: Franchise Hierarchy & Cross-Sell Whitespace
+    # Tab 7: Franchise Hierarchy & Cross-Sell Whitespace (With Live Ratios)
     # ------------------------------------------------------------------
-    ws_ws = wb.create_sheet("Franchise & Whitespace")
     _add_sheet_banner(
         ws_ws,
         "FRANCHISE HIERARCHY ROLLUP & CROSS-SELL WHITESPACE TARGETS",
-        "Built by chaining Account ParentId self-joins, Contact subqueries, and Account x Product Pillar ownership gaps.",
-        max_col=11,
+        "Includes live ARR/Location efficiency formulas and % of Whitespace TAM share formulas.",
+        max_col=12,
     )
     ws_ws.cell(row=4, column=1, value="1. MULTI-UNIT FRANCHISE ACCOUNT ROLLUP").font = Font(
         name="Calibri", size=10.5, bold=True, color="E85D2A"
     )
+    fr_df = bundle.franchise_rollup.copy()
+    fr_df["ARR_Per_Location"] = 0.0
     last_fr = _style_sheet_table(
         ws_ws,
-        bundle.franchise_rollup,
+        fr_df,
         start_row=5,
-        currency_cols={"Active_Contract_ARR", "Historical_Won_ARR", "Open_Pipeline_ARR"},
+        currency_cols={"Active_Contract_ARR", "Historical_Won_ARR", "Open_Pipeline_ARR", "ARR_Per_Location"},
         pct_cols=set(),
         int_cols={"Child_Accounts", "Total_Locations"},
         add_total_row=True,
     )
+    for r in range(6, last_fr):
+        ws_ws[f"I{r}"] = f"=IFERROR(F{r}/E{r},0)"
+        ws_ws[f"I{r}"].number_format = "$#,##0"
+    if last_fr > 6:
+        ws_ws[f"I{last_fr}"] = f"=IFERROR(F{last_fr}/E{last_fr},0)"
+        ws_ws[f"I{last_fr}"].number_format = "$#,##0"
 
     ws_start = last_fr + 3
     ws_ws.cell(row=ws_start - 1, column=1, value="2. TOP CROSS-SELL WHITESPACE TARGET ACCOUNTS (WITH PRIMARY BUYER)").font = Font(
         name="Calibri", size=10.5, bold=True, color="E85D2A"
     )
-    _style_sheet_table(
+    ws_top = bundle.whitespace_targets.copy()
+    ws_top["Share_of_TAM_Pct"] = 0.0
+    last_ws = _style_sheet_table(
         ws_ws,
-        bundle.whitespace_targets.head(35),
+        ws_top,
         start_row=ws_start,
         currency_cols={"Current_Won_ARR", "Est_Cross_Sell_TAM"},
-        pct_cols=set(),
+        pct_cols={"Share_of_TAM_Pct"},
         int_cols={"Locations", "Pillars_Owned"},
         add_total_row=True,
     )
+    ws_first = ws_start + 1
+    for r in range(ws_first, last_ws):
+        ws_ws[f"L{r}"] = f"=IFERROR(H{r}/$H${last_ws},0)"
+        ws_ws[f"L{r}"].number_format = "0.0%"
+    if last_ws > ws_first:
+        ws_ws[f"L{last_ws}"] = f"=SUM(L{ws_first}:L{last_ws - 1})"
+        ws_ws[f"L{last_ws}"].number_format = "0.0%"
+
+    # ------------------------------------------------------------------
+    # Tab 1: Executive Summary (100% Live Cross-Sheet Formulas & Tie-Outs!)
+    # ------------------------------------------------------------------
+    _add_sheet_banner(
+        ws_exec,
+        "LIVE SALESFORCE REVOPS EXECUTIVE SUMMARY",
+        f"100% live cross-sheet formulas · Source: {bundle.instance_url} · As of {bundle.as_of_date.isoformat()}",
+        max_col=9,
+    )
+
+    kpi_formula_rows = [
+        ("Closed-Won ARR", f"='ARR by Segment & Type'!I{last_arr}", "$#,##0", "Live link to ARR by Segment & Type (SUMIFS off Raw_Opportunities)"),
+        ("Blended Historical Win Rate", f"='ARR by Segment & Type'!E{last_arr}", "0.0%", "Won Deals / (Won + Lost Deals) across all closed opps"),
+        ("Open Pipeline ARR", f"='Pipeline Velocity & Levers'!C{last_vel}", "$#,##0", "Live SUMIFS across open Salesforce Opportunities"),
+        ("Stage-Weighted Open Pipeline ARR", f"='Pipeline Velocity & Levers'!D{last_vel}", "$#,##0", "SUM(Open ARR × Stage Probability)"),
+        ("Quarterly Pipeline Velocity", f"='Pipeline Velocity & Levers'!J{last_vel}", "$#,##0", "SUM((Open Opps × Win % × ASP / Cycle Days) × 90)"),
+        ("At-Risk Open Pipeline ARR", "='Open Pipeline Hygiene'!C5", "$#,##0", "Live SUMIF of deals flagged At Risk on Hygiene tab"),
+        ("At-Risk % of Open Pipeline", "=IFERROR(B10/B7,0)", "0.0%", "At-Risk Open Pipeline ARR / Total Open Pipeline ARR"),
+        ("Cross-Sell Whitespace TAM", f"='Franchise & Whitespace'!H{last_ws}", "$#,##0", "Live SUM across all active customer pillar gaps"),
+        ("Multi-Unit Franchise Groups", f"=COUNTA('Franchise & Whitespace'!A6:A{max(6, last_fr - 1)})", "#,##0", "Corporate parent trees rolled up via Account.ParentId"),
+    ]
+
+    for col_i, h in enumerate(["Executive Metric", "Live Formula Value", "Formula Audit Trail"], start=1):
+        cell = ws_exec.cell(row=4, column=col_i, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.border = cell_border
+    ws_exec.row_dimensions[4].height = 22
+
+    for idx, (metric, formula_str, num_fmt, note) in enumerate(kpi_formula_rows, start=5):
+        c1 = ws_exec.cell(row=idx, column=1, value=metric)
+        c1.font = bold_dark
+        c1.border = cell_border
+        vc = ws_exec.cell(row=idx, column=2, value=formula_str)
+        vc.number_format = num_fmt
+        vc.font = Font(name="Calibri", size=11, bold=True, color="E85D2A" if idx == 5 else "1F8A65")
+        vc.alignment = Alignment(horizontal="right")
+        vc.border = cell_border
+        c3 = ws_exec.cell(row=idx, column=3, value=note)
+        c3.font = Font(name="Calibri", size=9.5, color="5F6B7A")
+        c3.border = cell_border
+
+    # Live Formula Reconciliation Tie-Out Box (Rows 15..17)
+    for col_i, h in enumerate(["Live Financial Tie-Out Check", "Formula Variance", "Auto Status"], start=1):
+        c = ws_exec.cell(row=15, column=col_i, value=h)
+        c.fill = header_fill
+        c.font = header_font
+        c.border = cell_border
+
+    tie_specs = [
+        (
+            "New + Expansion + Renewal ARR vs Total Won ARR",
+            f"=('ARR by Segment & Type'!F{last_arr}+'ARR by Segment & Type'!G{last_arr}+'ARR by Segment & Type'!H{last_arr})-'ARR by Segment & Type'!I{last_arr}",
+        ),
+        (
+            "Won Opportunity TCV vs SUM(Won OLI TotalPrice)",
+            f"='ARR by Segment & Type'!J{last_arr}-'Product Pillar Mix'!H{last_pil}",
+        ),
+    ]
+    for r_i, (lbl, var_formula) in enumerate(tie_specs, start=16):
+        c1 = ws_exec.cell(row=r_i, column=1, value=lbl)
+        c1.font = bold_dark
+        c1.border = cell_border
+        vc = ws_exec.cell(row=r_i, column=2, value=var_formula)
+        vc.number_format = "$#,##0.00"
+        vc.alignment = Alignment(horizontal="right")
+        vc.border = cell_border
+        sc = ws_exec.cell(row=r_i, column=3, value=f'=IF(ABS(B{r_i})<1,"PASS","CHECK")')
+        sc.alignment = Alignment(horizontal="center")
+        sc.border = cell_border
+
+    ws_exec.conditional_formatting.add(
+        "C16:C17",
+        CellIsRule(
+            operator="equal",
+            formula=['"PASS"'],
+            fill=PatternFill("solid", fgColor="E8F5F0"),
+            font=Font(name="Calibri", size=10, bold=True, color="1F8A65"),
+        ),
+    )
+    ws_exec.conditional_formatting.add(
+        "C16:C17",
+        CellIsRule(
+            operator="equal",
+            formula=['"CHECK"'],
+            fill=PatternFill("solid", fgColor="FDECEC"),
+            font=Font(name="Calibri", size=10, bold=True, color="C93B3B"),
+        ),
+    )
+
+    ws_exec["A19"] = "Modeling Color Legend:"
+    ws_exec["A19"].font = bold_dark
+    ws_exec["B19"] = "Blue / Cream = Editable Inputs"
+    ws_exec["B19"].font = input_font
+    ws_exec["B19"].fill = input_fill
+    ws_exec["C19"] = "Green = Cross-Sheet Links | Black = Same-Sheet Formulas | Raw_* tabs = Live Salesforce API Data"
+    ws_exec["C19"].font = Font(name="Calibri", size=9.5, color="5F6B7A")
+
+    ws_exec.column_dimensions["A"].width = 44
+    ws_exec.column_dimensions["B"].width = 24
+    ws_exec.column_dimensions["C"].width = 62
+    ws_exec.freeze_panes = "A5"
+
+    # Native Product Pillar BarChart on Executive Summary
+    if len(bundle.product_pillar_mix) > 0:
+        pchart = BarChart()
+        pchart.type = "bar"
+        pchart.title = "Closed-Won ARR by Product Pillar"
+        pchart.x_axis.title = "Won ARR ($)"
+        pdata = Reference(ws_pil, min_col=5, min_row=4, max_row=last_pil - 1)
+        pcats = Reference(ws_pil, min_col=1, min_row=5, max_row=last_pil - 1)
+        pchart.add_data(pdata, titles_from_data=True)
+        pchart.set_categories(pcats)
+        pchart.legend = None
+        pchart.width = 16
+        pchart.height = 10
+        ws_exec.add_chart(pchart, "E4")
 
     # Landscape print setup on every sheet
     for ws in wb.worksheets:

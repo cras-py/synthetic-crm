@@ -499,9 +499,14 @@ def test_revops_analytics_and_pdf_xlsx_reporting(tmp_path: Path) -> None:
     assert xlsx_out.exists() and xlsx_out.stat().st_size > 5_000
 
     wb = load_workbook(xlsx_out, data_only=False)
-    assert len(wb.sheetnames) == 7
+    assert len(wb.sheetnames) == 9
     assert "Pipeline Velocity & Levers" in wb.sheetnames
-    # Verify live Excel velocity formula exists
+    assert "Raw_Opportunities" in wb.sheetnames
+    assert "Raw_Won_OLIs" in wb.sheetnames
+    # Verify live Excel formulas across Executive Summary, ARR, Velocity & Hygiene
+    assert str(wb["Executive Summary"]["B5"].value).startswith("='ARR by Segment & Type'!")
+    assert str(wb["ARR by Segment & Type"]["I5"].value).startswith("=SUMIFS(Raw_Opportunities!")
     ws_vel = wb["Pipeline Velocity & Levers"]
     assert str(ws_vel["I5"].value).startswith("=IFERROR(")
     assert str(ws_vel["J5"].value) == "=I5*90"
+    assert str(wb["Open Pipeline Hygiene"]["Q11"].value).startswith("=IF(OR(")
